@@ -1085,22 +1085,30 @@ function mark(data){
   lastOrders=(data.orders&&typeof data.orders==='object')?data.orders:{};
 }
 let queue=Promise.resolve();
-async function writeSnapshot(snapshot,force=false){
+async function writeSnapshot(snapshot,force=false,base=lastOrders){
   const c=pack(snapshot),jobs=[];
   const write=(key,val)=>{
     const fp=fingerprint(val);
     if(force||fp!==last[key]){jobs.push(set(ref(db,`${ROOT}/${key}`),val));last[key]=fp}
   };
   write('products',c.products);
-  {/* per-order writes: never overwrite the whole orders node with a possibly stale list */
+  {/* Orders: write ONLY the fields the admin actually changed (compared with what the admin had when the save was requested).
+       Never delete orders and never write back a stale copy, so orders that arrive from customers (or customer cancellations) in the meantime are kept. */
     const next=c.orders||{},fpO=fingerprint(next);
     if(force){jobs.push(set(ref(db,`${ROOT}/orders`),next));lastOrders=next;last.orders=fpO}
-    else if(fpO!==last.orders){
-      const patch={};
-      for(const k of Object.keys(next)){if(fingerprint(next[k])!==fingerprint(lastOrders[k]))patch[k]=next[k]}
-      for(const k of Object.keys(lastOrders)){if(!(k in next))patch[k]=null}
+    else{
+      const patch={},bad=/[.$#\[\]\/]/;
+      for(const k of Object.keys(next)){
+        const n=next[k],b=base[k];
+        if(!b||typeof b!=='object'||!n||typeof n!=='object'){if(fingerprint(n)!==fingerprint(b))patch[k]=n;continue}
+        const fields=[...new Set([...Object.keys(n),...Object.keys(b)])];
+        if(fields.some(f=>bad.test(f))){if(fingerprint(n)!==fingerprint(b))patch[k]=n;continue}
+        for(const f of fields){
+          if(!(f in n)){patch[`${k}/${f}`]=null}
+          else if(fingerprint(n[f])!==fingerprint(b[f])){patch[`${k}/${f}`]=n[f]}
+        }
+      }
       if(Object.keys(patch).length)jobs.push(update(ref(db,`${ROOT}/orders`),patch));
-      lastOrders=next;last.orders=fpO;
     }
   }
   write('reviews',c.reviews);
@@ -1116,8 +1124,9 @@ async function writeSnapshot(snapshot,force=false){
   });
 }
 function saveAll(snapshot,force=false){
+  const baseOrders=lastOrders;
   queue=queue.then(async()=>{
-    try{status('Syncing Firebase…');await writeSnapshot(snapshot,force);status('Firebase Live')}
+    try{status('Syncing Firebase…');await writeSnapshot(snapshot,force,baseOrders);status('Firebase Live')}
     catch(e){console.error('AEHRAN Firebase admin save failed',e);status('Firebase error');try{toast('Firebase save failed')}catch(_){};throw e}
   });
   return queue;
@@ -1151,7 +1160,7 @@ try{
     last.orders=fingerprint(m);lastOrders=m;
     window.AEHRAN_ADMIN_BRIDGE?.applyRemote({orders:list});
     if(raw.length!==list.length&&sessionStorage.getItem('aehran_admin_panel')==='1'){set(ref(db,`${ROOT}/orders`),m).catch(e=>console.warn('Duplicate order cleanup failed',e))}
-  },e=>console.error('Orders realtime listener',e));
+  },e=>{console.error('Orders realtime listener',e);status('Orders blocked ('+(e&&e.code||e&&e.message||'error')+')')});
   const bannerSnap=await get(ref(db,`${ROOT}/bannersV2`));
   const remoteBanners=arr(bannerSnap.val()).filter(b=>!isLegacyHardcodedBanner(b));
   if(remoteBanners.length!==arr(bannerSnap.val()).length) await set(ref(db,`${ROOT}/bannersV2`),remoteBanners);
