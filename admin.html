@@ -1021,7 +1021,7 @@ window.AEHRAN_ADMIN_BRIDGE={applyCustomerAccounts(list){customerAccounts=Array.i
 <script type="module" id="aehran-firebase-admin-module">
 import {initializeApp,getApps,getApp} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
 import {getAnalytics,isSupported as analyticsSupported} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-analytics.js";
-import {getAuth,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
 import {getDatabase,ref,get,set,onValue,update} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
 
 const firebaseConfig={
@@ -1126,16 +1126,26 @@ window.__aehranFirebaseBannerSave=async(list)=>{try{await set(ref(db,`${ROOT}/ba
 window.__aehranFirebaseCollectionsSave=async(list)=>{try{await set(ref(db,`${ROOT}/collections`),Array.isArray(list)?list:[]);await update(ref(db,`${ROOT}/meta`),{updatedAt:Date.now(),lastWriteSource:'admin-collections'});return true}catch(e){console.error('Collection Firebase save failed',e);throw e}};
 window.__aehranFirebaseAdminSave=s=>saveAll(s,false);
 window.__aehranFirebaseAdminForcePush=s=>saveAll(s,true);
-try{onValue(ref(db,`${ROOT}/customerAccounts`),x=>{window.AEHRAN_ADMIN_BRIDGE?.applyCustomerAccounts(arr(x.val()))},e=>console.error('Customer accounts listener',e))}catch(e){console.error(e)}
 window.__aehranFirebaseClearCustomerAccounts=()=>set(ref(db,`${ROOT}/customerAccounts`),null);
 window.__aehranFirebaseAdminReload=async()=>{
   try{status('Loading Firebase…');const s=await get(ref(db,ROOT));if(s.exists()){const d=unpack(s.val());mark(pack(d));window.AEHRAN_ADMIN_BRIDGE?.applyRemote(d)}status('Firebase Live')}
   catch(e){console.error(e);status('Firebase error')}
 };
 
+/* ===== ADMIN SYNC FIX =====
+   Problem: the realtime listeners used to be attached as soon as the page loaded, BEFORE the admin signed in.
+   With secure rules the server answers permission_denied, Firebase then cancels the listener for good and
+   orders / customers / returns never arrive (until a manual page reload).
+   Now: listeners start only after Firebase Auth has a signed-in user, restart on every login, stop on logout. */
+const __unsubs=[];
+const listen=(r,cb,eb)=>{const u=onValue(r,cb,eb);__unsubs.push(u);return u};
+let __liveUid=null;
+function stopLive(){__unsubs.splice(0).forEach(u=>{try{u()}catch(e){}});__liveUid=null}
+async function startLive(){
+try{listen(ref(db,`${ROOT}/customerAccounts`),x=>{window.AEHRAN_ADMIN_BRIDGE?.applyCustomerAccounts(arr(x.val()))},e=>console.error('Customer accounts listener',e))}catch(e){console.error(e)}
 try{
   /* Fast dedicated orders listener: new orders appear instantly and duplicate records are cleaned up */
-  onValue(ref(db,`${ROOT}/orders`),x=>{
+  listen(ref(db,`${ROOT}/orders`),x=>{
     if(!x.exists())return;
     const raw=arr(x.val()),list=window.aeDedupeOrders(raw).sort((p,q)=>String(p.date||'').localeCompare(String(q.date||''))),m=pack({orders:list}).orders;
     last.orders=fingerprint(m);lastOrders=m;
@@ -1148,21 +1158,44 @@ try{
   bannerManager=remoteBanners;
   normalizeBannerManager();saveBannerManagerLocal();
   window.AEHRAN_ADMIN_BANNER_BRIDGE?.applyRemote(bannerManager);
-  onValue(ref(db,`${ROOT}/bannersV2`),x=>{const next=arr(x.val()).filter(b=>!isLegacyHardcodedBanner(b));window.AEHRAN_ADMIN_BANNER_BRIDGE?.applyRemote(next)},e=>console.error('Banner manager realtime listener',e));
-  onValue(ref(db,`${ROOT}/collections`),x=>{if(__aehranCollectionsWritePending)return;const next=arr(x.val());COLLECTIONS=next;save('aehran_collections',COLLECTIONS);if(typeof current!=='undefined'&&current==='collections')show('collections')},e=>console.error('Collections realtime listener',e));
+  listen(ref(db,`${ROOT}/bannersV2`),x=>{const next=arr(x.val()).filter(b=>!isLegacyHardcodedBanner(b));window.AEHRAN_ADMIN_BANNER_BRIDGE?.applyRemote(next)},e=>console.error('Banner manager realtime listener',e));
+  listen(ref(db,`${ROOT}/collections`),x=>{if(__aehranCollectionsWritePending)return;const next=arr(x.val());COLLECTIONS=next;save('aehran_collections',COLLECTIONS);if(typeof current!=='undefined'&&current==='collections')show('collections')},e=>console.error('Collections realtime listener',e));
   try{await set(ref(db,`${ROOT}/cms/hero`),null)}catch(e){console.warn('hero cleanup skipped',e)}
   const b=window.AEHRAN_ADMIN_BRIDGE,s=await get(ref(db,ROOT));
   if(!s.exists()){await saveAll(b.snapshot(),true)}
   else{const d=unpack(s.val());mark(pack(d));b.applyRemote(d)}
-  onValue(ref(db,ROOT),x=>{
+  listen(ref(db,ROOT),x=>{
     if(!x.exists())return;
     const d=unpack(x.val());mark(pack(d));b.applyRemote(d)
   },e=>{console.error('Admin realtime listener',e);status('Firebase blocked ('+(e&&e.code||e&&e.message||'error')+')')});
-  await window.__aehranAdminAccountsReadyPromise;
-  onValue(ref(db,ADMIN_USERS_ROOT),x=>{if(!x.exists())return;const users=unpackAdminUsers(x.val());if(users.length)window.AEHRAN_ADMIN_BRIDGE?.applyAdminUsers(users)},e=>console.error('Admin accounts realtime listener',e));
+  try{await loadAdminUsersCloud()}catch(e){console.warn('Admin accounts reload skipped',e)}
+  listen(ref(db,ADMIN_USERS_ROOT),x=>{if(!x.exists())return;const users=unpackAdminUsers(x.val());if(users.length)window.AEHRAN_ADMIN_BRIDGE?.applyAdminUsers(users)},e=>console.error('Admin accounts realtime listener',e));
   status('Firebase Live');
   console.log('AEHRAN admin: Realtime Database connected; Firebase Storage disabled; admin direct image upload enabled');
 }catch(e){console.error(e);status('Firebase blocked ('+(e&&e.code||e&&e.message||'error')+')')}
+}
+onAuthStateChanged(auth,u=>{
+  if(!u){stopLive();return}
+  if(__liveUid===u.uid)return;
+  stopLive();__liveUid=u.uid;
+  startLive();
+});
+/* Safety net: when the admin comes back to the tab (or every minute) re-read orders and update the screen only if something changed. */
+async function refreshOrdersNow(){
+  if(!auth.currentUser)return;
+  try{
+    const sn=await get(ref(db,`${ROOT}/orders`));if(!sn.exists())return;
+    const list=window.aeDedupeOrders(arr(sn.val())).sort((p,q)=>String(p.date||'').localeCompare(String(q.date||'')));
+    const m=pack({orders:list}).orders,fp=fingerprint(m);
+    if(fp===last.orders)return;
+    last.orders=fp;lastOrders=m;
+    window.AEHRAN_ADMIN_BRIDGE?.applyRemote({orders:list});
+  }catch(e){console.warn('Orders refresh failed',e&&e.code||e)}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOrdersNow()});
+window.addEventListener('online',refreshOrdersNow);
+setInterval(()=>{if(!document.hidden)refreshOrdersNow()},60000);
+window.__aehranFirebaseOrdersRefresh=refreshOrdersNow;
 </script>
 <script id="aehran-latest-site-controls">
 (function(){

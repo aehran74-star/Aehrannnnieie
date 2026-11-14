@@ -759,7 +759,7 @@ window.aeDedupeOrders=function(list){const m=new Map();(Array.isArray(list)?list
 let returnRequests=JSON.parse(localStorage.getItem('aehran_returns')||'[]');
 let profile=JSON.parse(localStorage.getItem('aehran_profile')||'null');
 let reviewsDB=JSON.parse(localStorage.getItem('aehran_reviews')||'{}');
-let selectedSize='M',selectedColor='Ivory',selectedFatherSize='',selectedSonSize='',coupon=null,selectedSizeProductId='';
+let selectedSize='',selectedColor='Ivory',selectedFatherSize='',selectedSonSize='',coupon=null,selectedSizeProductId='';
 const money=n=>'₹'+Math.round(n).toLocaleString('en-IN');
 const persist=()=>{localStorage.setItem('aehran_products',JSON.stringify(products));localStorage.setItem('aehran_cart',JSON.stringify(cart));localStorage.setItem('aehran_wish',JSON.stringify(wishlist));localStorage.setItem('aehran_orders',JSON.stringify(orders));localStorage.setItem('aehran_returns',JSON.stringify(returnRequests));localStorage.setItem('aehran_reviews',JSON.stringify(reviewsDB));if(profile)localStorage.setItem('aehran_profile',JSON.stringify(profile));};
 function safeImg(){document.querySelectorAll('img').forEach(im=>{const raw=im.getAttribute('data-dbimg')||im.getAttribute('src')||'';if(raw.startsWith('dbimg:')){im.setAttribute('data-dbimg',raw);window.__aehranHydrateDbImages?.(document);return}if(!im.dataset.aeImageErrorBound){im.dataset.aeImageErrorBound='1';im.addEventListener('error',()=>{if(im.dataset.aeImageRetried!=='1'&&(im.getAttribute('data-dbimg')||'').startsWith('dbimg:')){im.dataset.aeImageRetried='1';window.__aehranHydrateDbImages?.(im)}else{im.onerror=null;im.src=FALLBACK}})}})}
@@ -894,7 +894,7 @@ function addCart(id){
   const p=products.find(x=>String(x.id)===String(id));if(!p)return false;
   if(Number(p.stock||0)<1){toast('This style is currently out of stock');return false}
   if(p.isCombo&&(!selectedFatherSize||!selectedSonSize)){toast('Please select both Father Size and Son Size');return false}
-  if(!p.isCombo&&!aeIsValidNormalSize(p,selectedSize)){toast('Please select a valid size');return false}
+  if(!p.isCombo&&!aeIsValidNormalSize(p,selectedSize)){toast('Please select a size');return false}
   if(!p.isCombo){
     const variants=Array.isArray(p.sizeVariants)?p.sizeVariants:(Array.isArray(p.variants)?p.variants:[]);
     const v=variants.find(x=>String(x.size||x.name||x.variantSize||'')===String(selectedSize));
@@ -1339,7 +1339,7 @@ try{
 
 <script type="module" id="aehran-firebase-storefront-module">
 import {initializeApp,getApps,getApp} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
-import {getDatabase,ref,onValue,update,query,orderByChild,equalTo} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
+import {getDatabase,ref,onValue,update,set,query,orderByChild,equalTo} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
 import {getAuth,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
 
 const firebaseConfig={
@@ -1386,8 +1386,8 @@ function bindRealtime(){
   /* PRIVATE DATA: only the signed-in customer's own orders/returns are fetched (matches the secure rules) */
   const mine=(path,field,val,fn)=>onValue(query(ref(db,`${ROOT}/${path}`),orderByChild(field),equalTo(val)),snap=>{try{b.applyRemote(fn(arr(snap.val())))}catch(e){console.error('Storefront apply failed for '+path,e)}},err=>console.warn('AEHRAN '+path+' not available:',err.message));
   let stopMine=[];
-  onAuthStateChanged(getAuth(app),u=>{stopMine.forEach(f=>{try{f()}catch(e){}});stopMine=[];if(!u)return;
-    if(u.email)stopMine.push(mine('orders','email',u.email,a=>({orders:a.sort((x,y)=>String(x.date||'').localeCompare(String(y.date||'')))})));
+  onAuthStateChanged(getAuth(app),u=>{stopMine.forEach(f=>{try{f()}catch(e){}});stopMine=[];if(!u)return;flushPending();
+    if(u.email)stopMine.push(mine('orders','email',u.email,a=>({orders:mergePending(a).sort((x,y)=>String(x.date||'').localeCompare(String(y.date||'')))})));
     stopMine.push(mine('returns','uid',u.uid,a=>({returns:a})))});
   onValue(ref(db,`${ROOT}/meta`),snap=>{
     if(snap.exists()){
@@ -1397,7 +1397,47 @@ function bindRealtime(){
   });
 }
 
-window.__aehranFirebasePushOrder=async()=>{/* orders are created server-side by Cloud Functions */};
+/* ===== ORDER SYNC (fix): orders that were created in the browser (Cloud Function failed/timed out, or Razorpay legacy path)
+   are now written to Firebase so the Admin panel can see them. Failed writes are kept in a retry queue. ===== */
+const PENDING_KEY='aehran_pending_orders_v1';
+const readPending=()=>{try{const a=JSON.parse(localStorage.getItem(PENDING_KEY)||'[]');return Array.isArray(a)?a.filter(o=>o&&o.id):[]}catch(e){return []}};
+const writePending=a=>{try{localStorage.setItem(PENDING_KEY,JSON.stringify((a||[]).slice(-40)))}catch(e){}};
+const mergePending=remote=>{const have=new Set((remote||[]).map(o=>String(o.id)));return [...(remote||[]),...readPending().filter(o=>!have.has(String(o.id)))]};
+async function sendOrder(order){
+  const u=getAuth(app).currentUser;
+  if(!u)throw Object.assign(new Error('Not signed in'),{code:'not-signed-in'});
+  const id=safe(order.id||('AHR'+Date.now()));
+  const typed=String(order.email||'').trim();
+  const email=(typed&&typed.toLowerCase()!==String(u.email||'').toLowerCase())?typed:(u.email||typed);
+  const payload=JSON.parse(JSON.stringify({...clean(order),id,uid:u.uid,email,accountEmail:u.email||'',status:order.status||'Placed',source:'storefront-direct',syncedAt:Date.now()}));
+  await set(ref(db,`${ROOT}/orders/${id}`),payload);
+  return id;
+}
+let flushing=false;
+async function flushPending(){
+  if(flushing)return;flushing=true;
+  try{
+    const list=readPending();if(!list.length)return;
+    const left=[];
+    for(const o of list){
+      try{await sendOrder(o)}
+      catch(e){console.warn('AEHRAN order sync retry failed for '+o.id+':',e&&e.code||e);window.__aehranOrderSyncState={ok:false,error:String(e&&e.code||e&&e.message||e),orderId:o.id};left.push(o)}
+    }
+    writePending(left);
+    if(!left.length)window.__aehranOrderSyncState={ok:true,at:Date.now()};
+  }finally{flushing=false}
+}
+window.__aehranFirebasePushOrder=async(order)=>{
+  try{
+    /* Orders created by the Cloud Function are already in the database; only browser-created orders need pushing. */
+    if(!order||!order.id||!order.clientCreated)return false;
+    const q=readPending().filter(o=>String(o.id)!==String(order.id));q.push(order);writePending(q);
+    await flushPending();
+    return !readPending().some(o=>String(o.id)===String(order.id));
+  }catch(e){console.error('Order Firebase save failed',e);return false}
+};
+window.addEventListener('online',()=>setTimeout(flushPending,800));
+setTimeout(flushPending,4000);
 window.__aehranFirebasePushReturn=async(req,order)=>{
   try{
     const u=getAuth(app).currentUser;if(!u||!req)return;
@@ -1618,6 +1658,8 @@ if(app){try{const functions=getFunctions(app,'asia-southeast1');const createRazo
     const p=aeNormalizeProduct(products.find(x=>String(x.id)===String(id))||{}),qtyWanted=aeBundleQtyFor(id);
     if(!p.__aehranComplete){toast('This product is temporarily unavailable.');return false}
     if(qtyWanted<2)return false;
+    if(p.isCombo){if(!selectedFatherSize||!selectedSonSize){toast('Please select both Father Size and Son Size');return true}}
+    else if(!aeIsValidNormalSize(p,selectedSize)){toast('Please select a size');return true}
     if(Number(p.stock||0)<qtyWanted){toast(`Only ${Number(p.stock||0)} item(s) available in stock`);return true}
     const existing=cart.find(x=>String(x.id)===String(id)&&x.size===selectedSize&&x.color===selectedColor);
     if(existing)existing.qty=qtyWanted;
@@ -1645,12 +1687,12 @@ if(app){try{const functions=getFunctions(app,'asia-southeast1');const createRazo
   productPage=function(raw){
     const p=aeNormalizeProduct(raw);
     if(!p.__aehranComplete)return `<section class="page"><div class="wrap"><div class="ae-empty-state"><h2>Product temporarily unavailable</h2><p>This item is missing a required title, valid price, or image in the catalogue. It has been hidden from product grids until the data is complete.</p><a class="btn" href="#collection/all">Continue shopping</a></div></div></section>${footer()}`;
-    selectedSize=(Array.isArray(p.sizes)&&p.sizes[0])||'M';selectedColor=p.color||'';selectedFatherSize='';selectedSonSize='';rememberViewed(p.id);
+    selectedSize='';selectedSizeProductId='';selectedColor=p.color||'';selectedFatherSize='';selectedSonSize='';rememberViewed(p.id);
     const local=Array.isArray(reviewsDB[p.id])?reviewsDB[p.id]:[],recos=products.map(aeNormalizeProduct).filter(x=>x.__aehranComplete&&x.id!==p.id&&x.cat===p.cat).slice(0,3),off=aeDiscount(p.price,p.old);
     const priceBlock=`<div class="p-price"><b>${aeSafePrice(p.price)}</b>${p.old!=null&&p.old>p.price?` <span class="old" style="font-size:12px;margin-left:7px">${aeSafePrice(p.old)}</span>`:''}${off?` <span class="off" style="margin-left:7px">${off}% OFF</span>`:''}</div>`;
     const gallery=p.imgs.slice(0,6).map((im,i)=>`<button type="button" class="gimg ae-zoomable" onclick="aeZoomImage('${escapeAttr(im)}','${escapeAttr(p.name)} · ${i===0?'Front view':i===1?'Back / alternate view':'Detail view '+(i+1)}')"><span class="ae-view-label">${i===0?'Front':i===1?'Back / Alternate':'View '+(i+1)}</span><img src="${escapeAttr(im)}" alt="${escapeAttr(p.name)} ${i===0?'front view':i===1?'back or alternate view':'detail view '+(i+1)}" ${i===0?'fetchpriority="high"':'loading="lazy"'} decoding="async"></button>`).join('');
     const reviewItems=local.map(r=>`<div class="r-item"><b>${escapeHTML(r.title||'Customer review')}</b><p>${escapeHTML(r.text||'')}</p>${r.photo?`<img class="ae-review-photo" src="${escapeAttr(r.photo)}" alt="Customer review photo" loading="lazy">`:''}<small>${escapeHTML(r.name||'Customer')} · ${Math.max(1,Math.min(5,Number(r.stars)||5))}★</small></div>`).join('');
-    return `<section class="page pdp-wrap"><div class="wrap"><div class="breadcrumbs"><a href="#home">Home</a> / <a href="#collection/${escapeAttr(p.cat)}">${escapeHTML(p.cat)}</a> / ${escapeHTML(p.name)}</div><div class="pdp"><div class="gallery">${gallery}</div><div class="pinfo"><div class="label">AEHRAN${p.tag?' · '+escapeHTML(p.tag):''}</div><h1>${escapeHTML(p.name)}</h1><div class="ae-pdp-reviewline"><span class="stars">★★★★★</span><span class="count">${p.reviews+local.length} customer review${(p.reviews+local.length)===1?'':'s'}</span><span class="verified">Customer feedback</span></div><div class="p-meta">${p.rating>0?`<span>★ ${escapeHTML(p.rating.toFixed(1).replace(/\.0$/,''))} (${p.reviews+local.length} reviews)</span><span>•</span>`:''}<span>${p.stock>0?'Ready to ship':'Made to order'}</span>${p.stock>0?`<span>•</span><span>${p.stock} left</span>`:''}</div>${priceBlock}<div class="ae-gst-box"><div class="ae-gst-row ae-gst-total"><span>Price inclusive of GST &amp; all applicable taxes</span></div></div>${aeProductOfferSection(p)}${aeVariantBlock(p)}${p.isCombo?`<div class="ae-combo-size-box"><div class="option-head"><span>Father &amp; Son sizing</span><button class="ae-size-chart-link" type="button" onclick="aeOpenSizeChart('${escapeAttr(p.id)}')">Size Chart</button></div><div class="option-head"><span>Select Father Size</span></div><div class="sizes">${(Array.isArray(p.fatherSizes)&&p.fatherSizes.length?p.fatherSizes:['XS','S','M','L','XL','XXL']).map((sz,i)=>{const val=String(sz);const active=String(selectedFatherSize||'')===val;return `<button type="button" class="size combo-father ${active?'active':''}" aria-pressed="${active?'true':'false'}" onclick="chooseFatherSize(this,${JSON.stringify(val)})">${escapeHTML(val)}</button>`}).join('')}</div><div class="option-head"><span>Select Son / Kids Size</span></div><div class="sizes">${(Array.isArray(p.sonSizes)&&p.sonSizes.length?p.sonSizes:['3-4 years','5-6 years','7-8 years','9-10 years','11-12 years','13-14 years']).map((sz,i)=>{const val=String(sz);const active=String(selectedSonSize||'')===val;return `<button type="button" class="size combo-son ${active?'active':''}" aria-pressed="${active?'true':'false'}" onclick="chooseSonSize(this,${JSON.stringify(val)})">${escapeHTML(val)}</button>`}).join('')}</div></div>`:`<div class="option-head"><span>Select size</span><button class="ae-size-chart-link" onclick="aeOpenSizeChart()">Size Chart</button></div><div class="sizes">${(()=>{const raw=Array.isArray(p.sizes)?p.sizes:(typeof p.sizes==='string'?p.sizes.split(/[|,]/).map(x=>x.trim()).filter(Boolean):[]);const fallback=(p.audience==='kids'||p.cat==='kids'||p.cat==='kids-kurta'||p.cat==='kids-jacket')?['3-4 years','5-6 years','7-8 years','9-10 years','11-12 years','13-14 years']:['XS','S','M','L','XL','XXL'];const list=raw.length?raw:fallback;const variants=Array.isArray(p.sizeVariants)?p.sizeVariants:(Array.isArray(p.variants)?p.variants:[]);return list.map((sz,i)=>{const val=String(sz);const variant=variants.find(v=>String(v.size||v.name||v.variantSize||'')===val);const unavailable=variant&&variant.stock!=null&&Number(variant.stock)<=0;const active=String(selectedSize||list[0]||'')===val;return `<button type="button" class="size ${active?'active':''}" data-size="${escapeAttr(val)}" aria-pressed="${active?'true':'false'}" ${unavailable?'disabled':''} onclick="chooseSize(this,${JSON.stringify(val)})">${escapeHTML(val)}</button>`}).join('')})()}</div>`}<div class="p-actions"><button class="btn ghost" onclick="addCart('${escapeAttr(p.id)}')">Add to Cart</button><button class="btn" onclick="buyNow('${escapeAttr(p.id)}')">Buy Now</button></div><button class="btn soft full p-wishlist" onclick="toggleWish('${escapeAttr(p.id)}')">♡ Save to wishlist</button><div class="pincode"><input id="pin" maxlength="6" inputmode="numeric" placeholder="Enter delivery pincode" aria-label="Delivery pincode"><button onclick="checkPin()">Check</button></div><div id="pinResult" class="ae-pin-result" aria-live="polite"></div><div class="ae-value-badges"><div><b>Cash on Delivery</b><span>Available where checkout permits COD.</span></div><div><b>3-Day Return & Replacement</b><span>Size issues: replacement only. Quality issues: return or replace.</span></div></div><div class="ae-product-copy">${escapeHTML(p.desc||'AEHRAN occasionwear.')}</div><div class="side-reco"><h4>Complete the look</h4><div class="mini-products">${recos.map(x=>`<a class="mini-p" href="#product=${escapeAttr(x.id)}"><img src="${escapeAttr(x.img)}" alt="${escapeAttr(x.name)}" loading="lazy"><b>${escapeHTML(x.name)}</b></a>`).join('')}</div></div></div></div></div><div class="details"><details class="detail-row" open><summary>Product details</summary><p>${escapeHTML(p.details||p.desc||'Premium AEHRAN occasionwear with a refined ceremonial silhouette.')}</p></details><details class="detail-row"><summary>Fabric & care</summary><p>${escapeHTML(p.fabric||'Fabric composition should match the verified catalogue record. Dry clean is recommended for embellished occasionwear unless the care label states otherwise.')}</p></details><details class="detail-row"><summary>Fit & sizing</summary><p>Use the Size Guide before ordering. If you plan to layer underneath, allow enough ease for comfortable movement.</p></details><details class="detail-row"><summary>Shipping & returns</summary><p>${escapeHTML((cms.policies&&cms.policies.shipping)||'Delivery timing is confirmed during order processing.')} ${escapeHTML((cms.policies&&cms.policies.returns)||'Eligible items can be returned or exchanged according to the store policy.')}</p></details><div class="review-summary"><div><div class="eyebrow">Customer rating</div><div class="score">${p.rating>0?escapeHTML(p.rating.toFixed(1)):'—'}</div><div>${p.rating>0?'★★★★★':'No rating yet'}</div><p style="font-size:9px;color:var(--muted)">Based on ${p.reviews+local.length} reviews</p></div><div class="review-list">${reviewItems||'<div class="r-item"><b>Be the first to review this style.</b></div>'}<form class="review-form" onsubmit="submitReview(event,'${escapeAttr(p.id)}')"><input id="rvName" required placeholder="Your name"><input id="rvTitle" required placeholder="Review title"><select id="rvStars" required style="border:1px solid var(--line);padding:11px;font-size:10px"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><textarea id="rvText" rows="4" required placeholder="Share your experience"></textarea><label class="ae-review-upload">Add a photo (optional)<input id="rvPhoto" type="file" accept="image/*"></label><button class="btn">Submit review</button></form></div></div></div><section class="section"><div class="wrap"><div class="section-head"><div><div class="eyebrow">You may also like</div><h2>More from AEHRAN</h2></div></div><div class="products">${products.map(aeNormalizeProduct).filter(x=>x.__aehranComplete&&x.id!==p.id).slice(0,4).map(pc).join('')}</div></div></section><div class="ae-mobile-pdp-actions"><button class="btn ghost" onclick="addCart('${escapeAttr(p.id)}')">Add to Cart</button><button class="btn" onclick="buyNow('${escapeAttr(p.id)}')">Buy Now</button></div>${footer()}`;
+    return `<section class="page pdp-wrap"><div class="wrap"><div class="breadcrumbs"><a href="#home">Home</a> / <a href="#collection/${escapeAttr(p.cat)}">${escapeHTML(p.cat)}</a> / ${escapeHTML(p.name)}</div><div class="pdp"><div class="gallery">${gallery}</div><div class="pinfo"><div class="label">AEHRAN${p.tag?' · '+escapeHTML(p.tag):''}</div><h1>${escapeHTML(p.name)}</h1><div class="ae-pdp-reviewline"><span class="stars">★★★★★</span><span class="count">${p.reviews+local.length} customer review${(p.reviews+local.length)===1?'':'s'}</span><span class="verified">Customer feedback</span></div><div class="p-meta">${p.rating>0?`<span>★ ${escapeHTML(p.rating.toFixed(1).replace(/\.0$/,''))} (${p.reviews+local.length} reviews)</span><span>•</span>`:''}<span>${p.stock>0?'Ready to ship':'Made to order'}</span>${p.stock>0?`<span>•</span><span>${p.stock} left</span>`:''}</div>${priceBlock}<div class="ae-gst-box"><div class="ae-gst-row ae-gst-total"><span>Price inclusive of GST &amp; all applicable taxes</span></div></div>${aeProductOfferSection(p)}${aeVariantBlock(p)}${p.isCombo?`<div class="ae-combo-size-box"><div class="option-head"><span>Father &amp; Son sizing</span><button class="ae-size-chart-link" type="button" onclick="aeOpenSizeChart('${escapeAttr(p.id)}')">Size Chart</button></div><div class="option-head"><span>Select Father Size</span></div><div class="sizes">${(Array.isArray(p.fatherSizes)&&p.fatherSizes.length?p.fatherSizes:['XS','S','M','L','XL','XXL']).map((sz,i)=>{const val=String(sz);const active=String(selectedFatherSize||'')===val;return `<button type="button" class="size combo-father ${active?'active':''}" aria-pressed="${active?'true':'false'}" onclick="chooseFatherSize(this,${JSON.stringify(val)})">${escapeHTML(val)}</button>`}).join('')}</div><div class="option-head"><span>Select Son / Kids Size</span></div><div class="sizes">${(Array.isArray(p.sonSizes)&&p.sonSizes.length?p.sonSizes:['3-4 years','5-6 years','7-8 years','9-10 years','11-12 years','13-14 years']).map((sz,i)=>{const val=String(sz);const active=String(selectedSonSize||'')===val;return `<button type="button" class="size combo-son ${active?'active':''}" aria-pressed="${active?'true':'false'}" onclick="chooseSonSize(this,${JSON.stringify(val)})">${escapeHTML(val)}</button>`}).join('')}</div></div>`:`<div class="option-head"><span>Select size</span><button class="ae-size-chart-link" onclick="aeOpenSizeChart()">Size Chart</button></div><div class="sizes">${(()=>{const raw=Array.isArray(p.sizes)?p.sizes:(typeof p.sizes==='string'?p.sizes.split(/[|,]/).map(x=>x.trim()).filter(Boolean):[]);const fallback=(p.audience==='kids'||p.cat==='kids'||p.cat==='kids-kurta'||p.cat==='kids-jacket')?['3-4 years','5-6 years','7-8 years','9-10 years','11-12 years','13-14 years']:['XS','S','M','L','XL','XXL'];const list=raw.length?raw:fallback;const variants=Array.isArray(p.sizeVariants)?p.sizeVariants:(Array.isArray(p.variants)?p.variants:[]);return list.map((sz,i)=>{const val=String(sz);const variant=variants.find(v=>String(v.size||v.name||v.variantSize||'')===val);const unavailable=variant&&variant.stock!=null&&Number(variant.stock)<=0;const active=!!selectedSize&&String(selectedSize)===val;return `<button type="button" class="size ${active?'active':''}" data-size="${escapeAttr(val)}" aria-pressed="${active?'true':'false'}" ${unavailable?'disabled':''} onclick="chooseSize(this,${JSON.stringify(val)})">${escapeHTML(val)}</button>`}).join('')})()}</div>`}<div class="p-actions"><button class="btn ghost" onclick="addCart('${escapeAttr(p.id)}')">Add to Cart</button><button class="btn" onclick="buyNow('${escapeAttr(p.id)}')">Buy Now</button></div><button class="btn soft full p-wishlist" onclick="toggleWish('${escapeAttr(p.id)}')">♡ Save to wishlist</button><div class="pincode"><input id="pin" maxlength="6" inputmode="numeric" placeholder="Enter delivery pincode" aria-label="Delivery pincode"><button onclick="checkPin()">Check</button></div><div id="pinResult" class="ae-pin-result" aria-live="polite"></div><div class="ae-value-badges"><div><b>Cash on Delivery</b><span>Available where checkout permits COD.</span></div><div><b>3-Day Return & Replacement</b><span>Size issues: replacement only. Quality issues: return or replace.</span></div></div><div class="ae-product-copy">${escapeHTML(p.desc||'AEHRAN occasionwear.')}</div><div class="side-reco"><h4>Complete the look</h4><div class="mini-products">${recos.map(x=>`<a class="mini-p" href="#product=${escapeAttr(x.id)}"><img src="${escapeAttr(x.img)}" alt="${escapeAttr(x.name)}" loading="lazy"><b>${escapeHTML(x.name)}</b></a>`).join('')}</div></div></div></div></div><div class="details"><details class="detail-row" open><summary>Product details</summary><p>${escapeHTML(p.details||p.desc||'Premium AEHRAN occasionwear with a refined ceremonial silhouette.')}</p></details><details class="detail-row"><summary>Fabric & care</summary><p>${escapeHTML(p.fabric||'Fabric composition should match the verified catalogue record. Dry clean is recommended for embellished occasionwear unless the care label states otherwise.')}</p></details><details class="detail-row"><summary>Fit & sizing</summary><p>Use the Size Guide before ordering. If you plan to layer underneath, allow enough ease for comfortable movement.</p></details><details class="detail-row"><summary>Shipping & returns</summary><p>${escapeHTML((cms.policies&&cms.policies.shipping)||'Delivery timing is confirmed during order processing.')} ${escapeHTML((cms.policies&&cms.policies.returns)||'Eligible items can be returned or exchanged according to the store policy.')}</p></details><div class="review-summary"><div><div class="eyebrow">Customer rating</div><div class="score">${p.rating>0?escapeHTML(p.rating.toFixed(1)):'—'}</div><div>${p.rating>0?'★★★★★':'No rating yet'}</div><p style="font-size:9px;color:var(--muted)">Based on ${p.reviews+local.length} reviews</p></div><div class="review-list">${reviewItems||'<div class="r-item"><b>Be the first to review this style.</b></div>'}<form class="review-form" onsubmit="submitReview(event,'${escapeAttr(p.id)}')"><input id="rvName" required placeholder="Your name"><input id="rvTitle" required placeholder="Review title"><select id="rvStars" required style="border:1px solid var(--line);padding:11px;font-size:10px"><option value="5">5 stars</option><option value="4">4 stars</option><option value="3">3 stars</option><option value="2">2 stars</option><option value="1">1 star</option></select><textarea id="rvText" rows="4" required placeholder="Share your experience"></textarea><label class="ae-review-upload">Add a photo (optional)<input id="rvPhoto" type="file" accept="image/*"></label><button class="btn">Submit review</button></form></div></div></div><section class="section"><div class="wrap"><div class="section-head"><div><div class="eyebrow">You may also like</div><h2>More from AEHRAN</h2></div></div><div class="products">${products.map(aeNormalizeProduct).filter(x=>x.__aehranComplete&&x.id!==p.id).slice(0,4).map(pc).join('')}</div></div></section><div class="ae-mobile-pdp-actions"><button class="btn ghost" onclick="addCart('${escapeAttr(p.id)}')">Add to Cart</button><button class="btn" onclick="buyNow('${escapeAttr(p.id)}')">Buy Now</button></div>${footer()}`;
   };
 
 
@@ -2370,7 +2412,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMobileMenu()});
   function aeLocalCodFallbackFinal(){
     const t=typeof totals==='function'?totals():{total:0,sub:0,discount:0,taxableAmount:0,gstRate:0,gstAmount:0,mode:'exclusive'};
     const order={
-      id:'AHR'+Date.now(),
+      id:'AHR'+Date.now(),clientCreated:true,
       date:new Date().toISOString(),
       status:'Placed',
       payment:'COD',
@@ -2441,8 +2483,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMobileMenu()});
       total:t.total,
       coupon:coupon?.code||null,
       razorpayPaymentId:paymentId||'',
-      paymentStatus:'Captured'
+      paymentStatus:'Captured',clientCreated:true,paymentVerified:false
     };
+    try{window.__aehranFirebasePushOrder?.(order)}catch(e){console.warn('Razorpay order sync warning',e)}
     return aeHandleSecureOrderResult({order});
   }
 
@@ -2719,7 +2762,7 @@ import {getAuth,onAuthStateChanged,GoogleAuthProvider,signInWithPopup,signInWith
 const cfg={apiKey:"AIzaSyBmdVZbj1L6hF7mfsxI0XD3KoI3NrSuNjg",authDomain:"aehran123.firebaseapp.com",databaseURL:"https://aehran123-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"aehran123",storageBucket:"aehran123.firebasestorage.app",messagingSenderId:"1052165867764",appId:"1:1052165867764:web:638b4b01424ec6a4ee76a1",measurementId:"G-965R6T00TK"};
 const app=getApps().length?getApp():initializeApp(cfg),auth=getAuth(app),db=getDatabase(app),ROOT='aehran_store_v3';
 const methodOf=u=>(u.providerData||[]).some(p=>p.providerId==='google.com')?'google':'password';
-async function record(u,extra={}){try{const d={uid:u.uid,name:u.displayName||extra.name||'',email:String(u.email||'').toLowerCase(),provider:methodOf(u),emailVerified:!!u.emailVerified,photo:u.photoURL||'',createdAt:u.metadata?.creationTime?new Date(u.metadata.creationTime).toISOString():new Date().toISOString(),lastLoginAt:new Date().toISOString()};if(extra.phone)d.phone=extra.phone;await update(ref(db,`${ROOT}/customerAccounts/${u.uid}`),d)}catch(e){console.warn('Customer account record failed',e)}}
+async function record(u,extra={}){try{const d={uid:u.uid,name:u.displayName||extra.name||'',email:String(u.email||'').toLowerCase(),provider:methodOf(u),emailVerified:!!u.emailVerified,photo:u.photoURL||'',createdAt:u.metadata?.creationTime?new Date(u.metadata.creationTime).toISOString():new Date().toISOString(),lastLoginAt:new Date().toISOString()};if(extra.phone)d.phone=extra.phone;await update(ref(db,`${ROOT}/customerAccounts/${u.uid}`),d)}catch(e){console.warn('Customer account record failed',e);if(!extra.__retried){setTimeout(()=>record(u,{...extra,__retried:true}),4000)}}}
 function apply(u,extra={}){window.aeSetProfile?.({uid:u.uid,name:u.displayName||extra.name||(u.email||'').split('@')[0],email:String(u.email||'').toLowerCase(),phone:extra.phone||'',provider:methodOf(u),photo:u.photoURL||''})}
 async function finish(u,extra={}){apply(u,extra);await record(u,extra);window.aeAfterLogin?.()}
 window.AEAuth={
