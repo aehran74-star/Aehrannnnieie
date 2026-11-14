@@ -820,7 +820,7 @@ function aeCancelButton(o){return aeCanCancel(o)?`<button class="cancel-btn" onc
 function aeOpenOrders(){try{closeMobileMenu()}catch(e){}closeModal();if(location.hash==='#orders')route();else location.hash='#orders'}
 function openCancelOrder(){try{closeMobileMenu()}catch(e){}closeModal();if(!aeLoggedIn()){toast('Please sign in to cancel an order');openAccount();return}const list=customerOrders().filter(aeCanCancel).slice().reverse();openModal(`<button class="icon-btn close" onclick="closeModal()" aria-label="Close">✕</button><div class="eyebrow">AEHRAN orders</div><h3>Cancel an Order</h3><p style="font-size:11px;color:var(--muted);line-height:1.7;margin:0 0 12px">Orders can be cancelled only before they are shipped.</p>${list.length?list.map(o=>`<div class="order-card"><div class="order-top"><b>${escapeHTML(o.id)}</b>${aeStatusChip(o)}</div><div class="order-lines">${new Date(o.date).toLocaleString()} · ${(o.items||[]).length} item(s) · ${money(o.total)}<br>${(o.items||[]).map(i=>`${escapeHTML(i.name)} × ${i.qty}`).join('<br>')}</div><div class="order-actions"><button class="cancel-btn" onclick="aeCancelOrder('${escapeAttr(o.id)}')">Cancel this order</button></div></div>`).join(''):`<div class="empty">No order can be cancelled right now.<br><br><a class="text-link" href="#orders" onclick="closeModal()">View Order History</a></div>`}`)}
 let aeCancelBusy=false;
-async function aeCancelOrder(id){if(aeCancelBusy)return;const o=orders.find(x=>String(x.id)===String(id));if(!o){toast('Order not found');return}if(!aeCanCancel(o)){toast('This order can no longer be cancelled');return}if(!confirm('Cancel order '+o.id+'? This cannot be undone.'))return;aeCancelBusy=true;const now=new Date().toISOString(),patch={status:'Cancelled',cancelledBy:'user',cancelledAt:now,statusUpdatedAt:now};try{if(typeof window.__aehranFirebaseCancelOrder!=='function')throw new Error('Sync not ready');await window.__aehranFirebaseCancelOrder(o.id,patch);const i=orders.findIndex(x=>String(x.id)===String(id));if(i>=0)orders[i]=Object.assign({},orders[i],patch);persist();closeModal();toast('Order cancelled');if(location.hash==='#orders'||location.hash==='#account')route(true)}catch(e){console.error('Order cancel failed',e);toast('Could not cancel the order. Please try again or contact us.')}finally{aeCancelBusy=false}}
+async function aeCancelOrder(id){if(aeCancelBusy)return;const o=orders.find(x=>String(x.id)===String(id));if(!o){toast('Order not found');return}if(!aeCanCancel(o)){toast('This order can no longer be cancelled');return}if(!confirm('Cancel order '+o.id+'? This cannot be undone.'))return;aeCancelBusy=true;const now=new Date().toISOString(),patch={status:'Cancelled',cancelledBy:'user',cancelledAt:now,statusUpdatedAt:now};try{if(typeof window.__aehranFirebaseCancelOrder!=='function')throw new Error('Sync not ready');await window.__aehranFirebaseCancelOrder(o.id,patch);const i=orders.findIndex(x=>String(x.id)===String(id));if(i>=0)orders[i]=Object.assign({},orders[i],patch);persist();closeModal();toast('Order cancelled');if(location.hash==='#orders'||location.hash==='#account')route(true)}catch(e){console.error('Order cancel failed',e);toast('Could not cancel the order ('+String((e&&(e.code||e.message))||'error').slice(0,60)+'). Please try again or contact us.')}finally{aeCancelBusy=false}}
 const AE_RETURN_DAYS=3;
 const AE_RETURN_POLICY_TEXT='3-day return & replacement policy, counted from the date of delivery. Size or fit issues: replacement only — we exchange the item for the right size (no refund for size issues). Quality problems, damaged items, wrong item received or an item different from what was shown: eligible for return/refund or replacement. Items must be unused, unwashed and have original tags and packaging. Altered, customised, used or washed items are not eligible.';
 function aeFixReturnCopy(){try{const items=cms&&cms.service&&Array.isArray(cms.service.items)?cms.service.items:[];items.forEach(it=>{if(it&&/easy returns?/i.test(it.title||'')&&(!it.text||/5|five|request window|store policy/i.test(it.text)))it.text='3-day return & replacement'});const p=cms&&cms.policies;if(p&&(!p.returns||/configured return window|\b5[- ]?days?\b|five[- ]day/i.test(p.returns)))p.returns=AE_RETURN_POLICY_TEXT}catch(e){}}
@@ -1429,11 +1429,13 @@ async function flushPending(){
   if(flushing)return;flushing=true;
   try{
     const list=readPending();if(!list.length)return;
-    const left=[];
+    const sent=new Map();
     for(const o of list){
-      try{await sendOrder(o)}
-      catch(e){console.warn('AEHRAN order sync retry failed for '+o.id+':',e&&e.code||e);window.__aehranOrderSyncState={ok:false,error:String(e&&e.code||e&&e.message||e),orderId:o.id};left.push(o)}
+      try{await sendOrder(o);sent.set(String(o.id),JSON.stringify(o))}
+      catch(e){console.warn('AEHRAN order sync retry failed for '+o.id+':',e&&e.code||e);window.__aehranOrderSyncState={ok:false,error:String(e&&e.code||e&&e.message||e),orderId:o.id}}
     }
+    /* re-read the queue now: an order that was edited (e.g. cancelled) while we were sending stays queued and is sent again with its latest data */
+    const left=readPending().filter(o=>!sent.has(String(o.id))||sent.get(String(o.id))!==JSON.stringify(o));
     writePending(left);
     if(!left.length)window.__aehranOrderSyncState={ok:true,at:Date.now()};
   }finally{flushing=false}
@@ -1463,9 +1465,16 @@ window.__aehranFirebaseCancelOrder=async(orderId,patch)=>{
   const id=safe(orderId),data=JSON.parse(JSON.stringify(patch||{}));
   const same=o=>String(o.id)===String(id)||String(o.id)===String(orderId);
   const pend=readPending();
-  if(pend.some(same)){/* order has not reached Firebase yet: cancel the queued copy, normal sync will write it as Cancelled */
+  if(pend.some(same)){/* order has not reached Firebase yet: send it as Cancelled and report success only if it really arrived */
+    const orig=pend.find(same);
     writePending(pend.map(o=>same(o)?Object.assign({},o,data):o));
-    flushPending().catch(()=>{});
+    for(let i=0;i<40&&flushing;i++)await new Promise(r=>setTimeout(r,200));
+    try{await flushPending()}catch(e){}
+    if(readPending().some(same)){/* still not delivered: undo, do not pretend it was cancelled */
+      writePending(readPending().map(o=>same(o)?orig:o));
+      const st=window.__aehranOrderSyncState||{};
+      throw Object.assign(new Error(st.error||'Order is still syncing with the store'),{code:st.error||'sync-pending'});
+    }
     return true;
   }
   await update(ref(db,`${ROOT}/orders/${id}`),data);
