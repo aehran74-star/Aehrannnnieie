@@ -1,0 +1,11 @@
+node_modules/
+.firebase/
+.firebaserc
+*.log
+.env
+.env.*
+!.env.example
+firebase-debug.log
+database-debug.log
+ui-debug.log
+test-results.json
