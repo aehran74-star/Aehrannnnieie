@@ -172,7 +172,7 @@ const clone=o=>JSON.parse(JSON.stringify(o));
 const load=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??clone(d)}catch(e){return clone(d)}};
 const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 let products=load('aehran_products',SEED_PRODUCTS);
-window.aeDedupeOrders=function(list){const m=new Map();(Array.isArray(list)?list:[]).forEach((o,i)=>{if(!o||typeof o!=='object')return;const k=o.id?String(o.id):'__'+i;const p=m.get(k);m.set(k,p?Object.assign({},p,o):o)});return Array.from(m.values())};let orders=window.aeDedupeOrders(load('aehran_orders',[]));
+window.aeDedupeOrders=function(list){const m=new Map();(Array.isArray(list)?list:[]).forEach((o,i)=>{if(!o||typeof o!=='object')return;const k=o.id?String(o.id):'__'+i;const p=m.get(k);m.set(k,p?Object.assign({},p,o):o)});return Array.from(m.values())};let orders=window.aeDedupeOrders(load('aehran_admin_orders_cache',[]));
 let reviewsDB=load('aehran_reviews',{});
 let cms=load('aehran_cms',DEFAULT_CMS);
 cms.sizeChartImage=cms.sizeChartImage||AEHRAN_DEFAULT_SIZE_GUIDE_IMAGE;
@@ -196,7 +196,7 @@ let __aehranBannerWritePending=false;
 let __aehranCollectionsWritePending=false;
 saveBannerManagerLocal();
 let media=load('aehran_media',[]);
-let returnsDB=load('aehran_returns',[]);
+let returnsDB=load('aehran_admin_returns_cache',[]);
 let paymentSettlements=load('aehran_payment_settlements',{});
 let audit=load('aehran_admin_audit',[]);
 let customerUsers=load('aehran_customer_users',[]);
@@ -226,11 +226,11 @@ function aeFixReturnPolicy(){let changed=false;try{
  if(p&&(!p.returns||/configured return window|\b5[- ]?days?\b|five[- ]day/i.test(p.returns))&&p.returns!==AE_RETURN_POLICY_TEXT){p.returns=AE_RETURN_POLICY_TEXT;changed=true}
 }catch(e){}return changed}
 function migrate(){products.forEach((p)=>{if(!p||typeof p!=='object')return;/* Preserve only explicitly saved collection membership; never infer from category, audience, stock, tags or product type. */if(!Array.isArray(p.collections)){if(Array.isArray(p.collectionIds))p.collections=p.collectionIds.map(String);else p.collections=[]}p.collections=[...new Set(p.collections.map(String).filter(Boolean))];if(!p.audience)p.audience=(p.audience==='kids'?'kids':'men');if(!p.productType)p.productType=p.cat==='jacket'?'nehru-jacket-set':p.cat==='sherwani'?'sherwani':p.cat==='kurta'?'kurta-set':'ethnic-set';if(!Array.isArray(p.tags))p.tags=[];if(!p.galleryType)p.galleryType=(p.imgs||[]).length>1?'multi-angle':'single';if(!p.imgs&&p.img)p.imgs=[p.img];if(!p.sku)p.sku='AHR-'+String(p.id||'product').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,10)});;delete cms.hero;aeFixReturnPolicy();if(!Array.isArray(cms.nav)||cms.nav.length!==7){cms.nav=[{label:'Home',target:'home',visible:true,mobileVisible:true},{label:'New',target:'new',visible:true,mobileVisible:true},{label:'Waistcoat',target:'waistcoat-sets',visible:true,mobileVisible:false},{label:'Wedding',target:'wedding',visible:true,mobileVisible:true},{label:'Collections',target:'minimal',visible:true,mobileVisible:true},{label:'Father & Son',target:'father-son',visible:true,mobileVisible:false},{label:'Sale',target:'sale',visible:true,mobileVisible:true}];}else{const targets=['home','new','waistcoat-sets','wedding','minimal','father-son','sale'];const labels=['Home','New','Waistcoat','Wedding','Collections','Father & Son','Sale'];const mobile=[true,true,false,true,true,false,true];cms.nav=cms.nav.map((x,i)=>({...x,label:labels[i],target:targets[i],visible:x?.visible!==false,mobileVisible:x?.mobileVisible!==false?mobile[i]:false}));}cms.display={...clone(DEFAULT_CMS.display),...(cms.display||{})};cms.categoryRules={...clone(DEFAULT_CMS.categoryRules),...(cms.categoryRules||{})};save('aehran_products',products);save('aehran_cms',cms)}migrate();
-function ensureOrderLabels(){let changed=false;for(const o of orders){const raw=String(o.id||Date.now()).replace(/[^A-Za-z0-9]/g,'').slice(-14);if(!o.labelId){o.labelId='AHR-LBL-'+raw;o.labelStatus='Ready';o.labelCreatedAt=o.date||new Date().toISOString();changed=true}else if(!o.labelStatus){o.labelStatus='Ready';changed=true}if(!o.internalTrackingId){o.internalTrackingId='AHR'+raw.toUpperCase();changed=true}}if(changed)save('aehran_orders',orders);return changed}
+function ensureOrderLabels(){let changed=false;for(const o of orders){const raw=String(o.id||Date.now()).replace(/[^A-Za-z0-9]/g,'').slice(-14);if(!o.labelId){o.labelId='AHR-LBL-'+raw;o.labelStatus='Ready';o.labelCreatedAt=o.date||new Date().toISOString();changed=true}else if(!o.labelStatus){o.labelStatus='Ready';changed=true}if(!o.internalTrackingId){o.internalTrackingId='AHR'+raw.toUpperCase();changed=true}}if(changed)save('aehran_admin_orders_cache',orders);return changed}
 ensureOrderLabels();
 let bc;try{bc=new BroadcastChannel('aehran-cms')}catch(e){}
 function notify(type='update'){localStorage.setItem('aehran_last_update',String(Date.now()));bc?.postMessage({type,time:Date.now()});document.getElementById('syncText')&&(document.getElementById('syncText').textContent='Saved just now')}
-function commit(msg='Changes saved'){save('aehran_products',products);save('aehran_orders',orders);save('aehran_reviews',reviewsDB);save('aehran_cms',cms);save('aehran_media',media);save('aehran_returns',returnsDB);save('aehran_payment_settlements',paymentSettlements);save('aehran_delivery_partners',deliveryPartners);save('aehran_collections',COLLECTIONS);audit.unshift({time:new Date().toISOString(),msg});audit=audit.slice(0,100);save('aehran_admin_audit',audit);notify();toast(msg)}
+function commit(msg='Changes saved'){save('aehran_products',products);save('aehran_admin_orders_cache',orders);save('aehran_reviews',reviewsDB);save('aehran_cms',cms);save('aehran_media',media);save('aehran_admin_returns_cache',returnsDB);save('aehran_payment_settlements',paymentSettlements);save('aehran_delivery_partners',deliveryPartners);save('aehran_collections',COLLECTIONS);audit.unshift({time:new Date().toISOString(),msg});audit=audit.slice(0,100);save('aehran_admin_audit',audit);notify();toast(msg)}
 function money(n){return '₹'+Math.round(Number(n)||0).toLocaleString('en-IN')}
 function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function attr(s=''){return esc(s)}
@@ -240,7 +240,7 @@ async function passwordHash(pass,salt){const raw=String(salt||'')+'|'+String(pas
 async function verifyPassword(u,pass){const stored=String(u?.passwordHash||'');if(stored.startsWith('fallback-'))return fallbackPasswordHash(pass,u.salt||u.id)===stored;if(window.crypto?.subtle)return (await passwordHash(pass,u.salt||u.id))===stored;return u?.id==='usr-admin-root'&&pass==='AEHRAN2026'}
 function currentAdminUser(){const id=sessionStorage.getItem('aehran_admin_user_id');return adminUsers.find(u=>u.id===id&&u.active)!==undefined?adminUsers.find(u=>u.id===id&&u.active):null}
 function roleAllows(page){const u=currentAdminUser();if(!u)return false;if(u.role==='Admin')return true;const manager=['dashboard','orders','returns','customers','logins','reviews','collections','categoryControl','products','catalogUploads','media','discounts','payments','banners','homepage','watchBuy','productOffers','navigation','display','sizeChart','branding','shipping','gst','gstReport','policies','footer','azControl','deliveryPartners','backup','collectionDetail'];const employee=['dashboard','orders','returns','customers','reviews','products','media','deliveryPartners'];return (u.role==='Manager'?manager:employee).includes(page)}
-async function login(e){e.preventDefault();const email=document.getElementById('loginUser').value.trim().toLowerCase(),pass=document.getElementById('loginPass').value;const btn=e.submitter||document.querySelector('.login-card button[type=submit],.login-card button');const wait=(promise,ms,label)=>Promise.race([Promise.resolve(promise),new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+' timed out. Open the hosted admin page and check the internet/Firebase connection.')),ms))]);if(btn){btn.disabled=true;btn.textContent='Signing in…'}try{if(typeof window.__aehranFirebaseSignIn!=='function')throw new Error('Firebase Authentication did not load. Open https://aehran.in/admin.html instead of the downloaded local HTML file.');await wait(window.__aehranFirebaseSignIn(email,pass),15000,'Firebase sign-in');try{if(window.__aehranAdminAccountsReadyPromise)await wait(window.__aehranAdminAccountsReadyPromise,10000,'Admin account database read')}catch(err){console.warn('Initial admin account load unavailable; retrying after sign-in',err)}try{if(window.__aehranFirebaseAdminUsersReload)await wait(window.__aehranFirebaseAdminUsersReload(),10000,'Admin role lookup')}catch(err){console.warn('Admin role lookup failed; using staff list saved in this browser',err);window.__aehranAdminOffline=true;toast('Firebase admin records read nahi hue — saved staff list se login ho raha hai')}const u=adminUsers.find(x=>String(x.email||'').trim().toLowerCase()===email&&x.active);if(!u){await window.__aehranFirebaseSignOut?.();throw new Error('Firebase login worked, but this email is not mapped to an active AEHRAN staff record in Realtime Database.')}u.lastLoginAt=new Date().toISOString();save('aehran_admin_users',adminUsers);sessionStorage.setItem('aehran_admin_panel','1');sessionStorage.setItem('aehran_admin_user_id',u.id);current='dashboard';renderApp()}catch(err){console.error('AEHRAN Firebase Auth login failed',err);try{await window.__aehranFirebaseSignOut?.()}catch(_){}const msg=err?.message||'Unknown login error';toast(msg);const note=document.querySelector('.login-card .mini-note');if(note)note.textContent=msg}finally{if(btn){btn.disabled=false;btn.textContent='Enter Admin Panel'}}}
+async function login(e){e.preventDefault();const email=document.getElementById('loginUser').value.trim().toLowerCase(),pass=document.getElementById('loginPass').value;const btn=e.submitter||document.querySelector('.login-card button[type=submit],.login-card button');const wait=(promise,ms,label)=>Promise.race([Promise.resolve(promise),new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+' timed out. Check your internet/Firebase connection and retry.')),ms))]);if(btn){btn.disabled=true;btn.textContent='Signing in…'}try{if(typeof window.__aehranFirebaseSignIn!=='function')throw new Error('Firebase Authentication did not load. Open https://aehran.in/admin.html and ensure internet access.');await wait(window.__aehranFirebaseSignIn(email,pass),15000,'Firebase sign-in');if(typeof window.__aehranVerifyAdminAccess!=='function')throw new Error('Admin verification module failed to initialize.');const verified=await wait(window.__aehranVerifyAdminAccess(email),12000,'Admin role verification');const u=verified?.staffUser||adminUsers.find(x=>String(x.email||'').trim().toLowerCase()===email&&x.active);if(!u){await window.__aehranFirebaseSignOut?.();throw new Error('Your Firebase account is authenticated, but not mapped to an active AEHRAN staff record.')}u.lastLoginAt=new Date().toISOString();save('aehran_admin_users',adminUsers);sessionStorage.setItem('aehran_admin_panel','1');sessionStorage.setItem('aehran_admin_user_id',u.id);current='dashboard';renderApp();window.__aehranStartAdminLive?.()}catch(err){try{await window.__aehranFirebaseSignOut?.()}catch(_){}sessionStorage.removeItem('aehran_admin_panel');sessionStorage.removeItem('aehran_admin_user_id');const msg=err?.message||'Admin login failed';toast(msg);const note=document.querySelector('.login-card .mini-note');if(note){note.textContent=msg;note.style.color='#a53e3e'}}finally{if(btn){btn.disabled=false;btn.textContent='Enter Admin Panel'}}}
 function logout(){sessionStorage.removeItem('aehran_admin_panel');sessionStorage.removeItem('aehran_admin_user_id');try{window.__aehranFirebaseSignOut?.()}catch(_){}renderApp()}
 let current='dashboard',collectionCtx=null;
 function renderApp(){const root=document.getElementById('root');if(sessionStorage.getItem('aehran_admin_panel')==='1'&&!sessionStorage.getItem('aehran_admin_user_id'))sessionStorage.setItem('aehran_admin_user_id','usr-admin-root');const me=currentAdminUser();if(sessionStorage.getItem('aehran_admin_panel')!=='1'||!me){sessionStorage.removeItem('aehran_admin_panel');sessionStorage.removeItem('aehran_admin_user_id');root.innerHTML=`<section class="login"><div class="login-card"><div class="login-mark">A</div><h1>AEHRAN Admin Panel</h1><p>Sign in with your authorized AEHRAN admin account using Firebase Authentication.</p><form onsubmit="login(event)"><div class="field"><label>User ID / email</label><input id="loginUser" value="admin@aehran.com" autocomplete="username"></div><div class="field"><label>Password</label><input id="loginPass" type="password" autocomplete="current-password"></div><button class="btn full gold">Enter Admin Panel</button></form><p class="mini-note">Sign-in is verified by Firebase Authentication. Access still requires a matching active AEHRAN staff record.</p></div></section>`;return}const initials=String(me.name||me.email||'AD').split(/\s+/).map(x=>x[0]).join('').slice(0,2).toUpperCase();root.innerHTML=`<div class="shell"><aside class="sidebar" id="sidebar"><div class="brand"><strong>AEHRAN</strong><span>Admin Panel</span></div>${sideNav()}</aside><main class="main"><header class="topbar"><div class="top-left"><button class="mobile-menu" onclick="toggleSide()">☰</button><div><b style="font-size:12px">Store control center</b><div class="crumb">AEHRAN / <span id="crumb">Dashboard</span></div></div></div><div class="top-actions"><span class="sync" id="syncText">Local Bridge connected</span><span class="role-pill ${esc(me.role)}">${esc(me.role)}</span><button class="btn ghost small" onclick="openStorefront()"><span>Open storefront</span> ↗</button><div class="avatar" title="${attr(me.name)} · ${attr(me.role)}">${esc(initials)}</div></div></header><section class="content" id="content"></section></main></div>`;if(!roleAllows(current))current='dashboard';show(current);setTimeout(scheduleAutoDeliveries,700)}
@@ -314,17 +314,17 @@ function toggleDeliveryReturnFields(){const same=document.getElementById('dpRetu
 function saveDeliveryPartner(id=''){if(!canConfigureDelivery())return;const name=document.getElementById('dpName').value.trim(),code=slug(document.getElementById('dpCode').value||name),backendUrl=document.getElementById('dpUrl').value.trim().replace(/\/+$/,''),secretName=document.getElementById('dpSecret').value.trim(),environment=document.getElementById('dpEnvironment').value,serviceType=document.getElementById('dpService').value.trim()||'standard',priority=Math.max(1,Number(document.getElementById('dpPriority').value)||99),trackingPortal=document.getElementById('dpPortal').value.trim(),enabled=document.getElementById('dpEnabled').checked,autoAssign=document.getElementById('dpAuto').checked;const pickup={name:document.getElementById('dpPickupName').value.trim(),contact:document.getElementById('dpPickupContact').value.trim(),address:document.getElementById('dpPickupAddress').value.trim(),city:document.getElementById('dpPickupCity').value.trim(),state:document.getElementById('dpPickupState').value.trim(),pincode:document.getElementById('dpPickupPincode').value.trim()};const sameAsPickup=document.getElementById('dpReturnSame').checked;const returnAddress=sameAsPickup?{...pickup,sameAsPickup:true}:{sameAsPickup:false,name:document.getElementById('dpReturnName').value.trim(),contact:document.getElementById('dpReturnContact').value.trim(),address:document.getElementById('dpReturnAddress').value.trim(),city:document.getElementById('dpReturnCity').value.trim(),state:document.getElementById('dpReturnState').value.trim(),pincode:document.getElementById('dpReturnPincode').value.trim()};if(!name||!code||!backendUrl){toast('Name, code and backend URL are required');return}if(!pickup.address||!pickup.city||!/^[1-9][0-9]{5}$/.test(pickup.pincode)){toast('Enter a valid pickup address, city and 6-digit pincode');return}if(!returnAddress.address||!returnAddress.city||!/^[1-9][0-9]{5}$/.test(returnAddress.pincode)){toast('Enter a valid return address, city and 6-digit pincode');return}let p=deliveryPartnerById(id);if(!p){p={id:'dp-'+Date.now().toString(36)};deliveryPartners.push(p)}Object.assign(p,{name,code,backendUrl,secretName,environment,serviceType,priority,trackingPortal,enabled,autoAssign,pickup,returnAddress});save('aehran_delivery_partners',deliveryPartners);closeModal();toast('Delivery partner saved');show('deliveryPartners');if(enabled&&autoAssign)scheduleAutoDeliveries()}
 function isPrepaidOrder(o){return !/^cod$/i.test(String(o.payment||o.payment_mode||''))&&/captured|paid|success/i.test(String(o.paymentStatus||''))}
 function shipmentPayload(o,p){const pickup=p.pickup||{},ret=p.returnAddress?.sameAsPickup?{...pickup,sameAsPickup:true}:(p.returnAddress||pickup);return {provider:p.code,order:{id:o.id,date:o.date,name:o.name||o.customer_name,email:o.email,phone:o.phone,address:o.address||o.shippingAddress,total:Number(o.total??o.total_amount??0),payment:o.payment||o.payment_mode,paymentStatus:o.paymentStatus||'',isCod:!isPrepaidOrder(o),codAmount:isPrepaidOrder(o)?0:Number(o.total??o.total_amount??0),city:o.city||'',state:o.state||'',pincode:o.pincode||'',addressArea:o.addressArea||'',items:o.items||o.products||[]},pickup:{...pickup},returnAddress:{...ret},options:{serviceType:p.serviceType||'standard',environment:p.environment||'production'}}}
-function applyShipmentResult(o,p,d){o.deliveryPartnerId=p.id;o.courier=d.courier||d.partner||p.name;o.awb=d.awb||d.awbNumber||o.awb||'';o.trackingId=d.trackingId||d.shipmentId||d.id||o.trackingId||o.awb||'';o.trackingUrl=d.trackingUrl||d.trackUrl||o.trackingUrl||'';o.deliveryStatus=d.status||d.deliveryStatus||'Created';o.deliveryUpdatedAt=new Date().toISOString();o.deliveryError='';save('aehran_orders',orders);notify('delivery')}
-async function createDeliveryForOrder(id,silent=false){const o=orders.find(x=>String(x.id)===String(id));if(!o)return false;if(/cancel/i.test(String(o.status||'')))return false;if(o.deliveryPartnerId||o.awb||o.trackingId)return true;const p=deliveryPartners.filter(x=>x.enabled).sort((a,b)=>(a.priority||99)-(b.priority||99)).find(x=>x.autoAssign)||deliveryPartners.filter(x=>x.enabled).sort((a,b)=>(a.priority||99)-(b.priority||99))[0];if(!p){if(!silent)toast('Enable a delivery partner first');return false}if(!p.backendUrl){if(!silent)toast('Set '+p.name+' backend URL first');return false}o.deliveryAutoAttemptedAt=new Date().toISOString();save('aehran_orders',orders);try{const r=await fetch(p.backendUrl.replace(/\/+$/,'')+'/shipments',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(shipmentPayload(o,p))});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||d.message||('HTTP '+r.status));applyShipmentResult(o,p,d);const __cur=orders.find(x=>String(x.id)===String(id))||o;if(isPrepaidOrder(o)&&o.status==='Placed'&&!/cancel/i.test(String(__cur.status||''))){o.status='Confirmed';o.confirmedAt=new Date().toISOString();save('aehran_orders',orders)}if(!silent)toast('Delivery created with '+p.name);if(current==='orders')renderOrdersTable();if(current==='deliveryPartners')show('deliveryPartners');return true}catch(e){o.deliveryError=String(e.message||e);o.deliveryUpdatedAt=new Date().toISOString();save('aehran_orders',orders);if(!silent)toast('Delivery creation failed: '+o.deliveryError.slice(0,90));return false}}
-async function refreshDeliveryTracking(id,silent=false){const o=orders.find(x=>String(x.id)===String(id));if(!o)return false;const p=deliveryPartnerById(o.deliveryPartnerId)||deliveryPartners.find(x=>x.enabled);const key=o.trackingId||o.awb;if(!p?.backendUrl||!key){if(!silent)toast('Tracking data is not available yet');return false}try{const r=await fetch(p.backendUrl.replace(/\/+$/,'')+'/shipments/'+encodeURIComponent(key),{headers:{'Accept':'application/json'}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||d.message||('HTTP '+r.status));applyShipmentResult(o,p,{...d,awb:d.awb||o.awb,trackingId:d.trackingId||o.trackingId,trackingUrl:d.trackingUrl||o.trackingUrl});if(/cancel/i.test(String(o.status||''))){}else if(/delivered/i.test(o.deliveryStatus||'')){o.status='Delivered';if(!o.deliveredAt)o.deliveredAt=new Date().toISOString()}else if(/out for delivery|in transit|shipped|picked/i.test(o.deliveryStatus||'')&&o.status!=='Delivered')o.status='Shipped';save('aehran_orders',orders);if(!silent)toast('Tracking updated');if(current==='orders')renderOrdersTable();if(current==='deliveryPartners')show('deliveryPartners');return true}catch(e){if(!silent)toast('Tracking refresh failed: '+String(e.message||e).slice(0,90));return false}}
+function applyShipmentResult(o,p,d){o.deliveryPartnerId=p.id;o.courier=d.courier||d.partner||p.name;o.awb=d.awb||d.awbNumber||o.awb||'';o.trackingId=d.trackingId||d.shipmentId||d.id||o.trackingId||o.awb||'';o.trackingUrl=d.trackingUrl||d.trackUrl||o.trackingUrl||'';o.deliveryStatus=d.status||d.deliveryStatus||'Created';o.deliveryUpdatedAt=new Date().toISOString();o.deliveryError='';save('aehran_admin_orders_cache',orders);window.__aehranFirebaseUpdateOrder?.(o.id,{deliveryPartnerId:o.deliveryPartnerId,courier:o.courier,awb:o.awb,trackingId:o.trackingId,trackingUrl:o.trackingUrl,deliveryStatus:o.deliveryStatus,deliveryUpdatedAt:o.deliveryUpdatedAt,deliveryError:''}).catch(()=>{});notify('delivery')}
+async function createDeliveryForOrder(id,silent=false){const o=orders.find(x=>String(x.id)===String(id));if(!o)return false;if(/cancel/i.test(String(o.status||'')))return false;if(o.deliveryPartnerId||o.awb||o.trackingId)return true;const p=deliveryPartners.filter(x=>x.enabled).sort((a,b)=>(a.priority||99)-(b.priority||99)).find(x=>x.autoAssign)||deliveryPartners.filter(x=>x.enabled).sort((a,b)=>(a.priority||99)-(b.priority||99))[0];if(!p){if(!silent)toast('Enable a delivery partner first');return false}if(!p.backendUrl){if(!silent)toast('Set '+p.name+' backend URL first');return false}o.deliveryAutoAttemptedAt=new Date().toISOString();save('aehran_admin_orders_cache',orders);try{const r=await fetch(p.backendUrl.replace(/\/+$/,'')+'/shipments',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify(shipmentPayload(o,p))});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||d.message||('HTTP '+r.status));applyShipmentResult(o,p,d);const __cur=orders.find(x=>String(x.id)===String(id))||o;if(isPrepaidOrder(o)&&o.status==='Placed'&&!/cancel/i.test(String(__cur.status||''))){o.status='Confirmed';o.confirmedAt=new Date().toISOString();save('aehran_admin_orders_cache',orders);window.__aehranFirebaseUpdateOrder?.(o.id,{status:'Confirmed',confirmedAt:o.confirmedAt}).catch(()=>{})}if(!silent)toast('Delivery created with '+p.name);if(current==='orders')renderOrdersTable();if(current==='deliveryPartners')show('deliveryPartners');return true}catch(e){o.deliveryError=String(e.message||e);o.deliveryUpdatedAt=new Date().toISOString();save('aehran_admin_orders_cache',orders);window.__aehranFirebaseUpdateOrder?.(o.id,{deliveryError:o.deliveryError,deliveryUpdatedAt:o.deliveryUpdatedAt,deliveryAutoAttemptedAt:o.deliveryAutoAttemptedAt}).catch(()=>{});if(!silent)toast('Delivery creation failed: '+o.deliveryError.slice(0,90));return false}}
+async function refreshDeliveryTracking(id,silent=false){const o=orders.find(x=>String(x.id)===String(id));if(!o)return false;const p=deliveryPartnerById(o.deliveryPartnerId)||deliveryPartners.find(x=>x.enabled);const key=o.trackingId||o.awb;if(!p?.backendUrl||!key){if(!silent)toast('Tracking data is not available yet');return false}try{const r=await fetch(p.backendUrl.replace(/\/+$/,'')+'/shipments/'+encodeURIComponent(key),{headers:{'Accept':'application/json'}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||d.message||('HTTP '+r.status));applyShipmentResult(o,p,{...d,awb:d.awb||o.awb,trackingId:d.trackingId||o.trackingId,trackingUrl:d.trackingUrl||o.trackingUrl});if(/cancel/i.test(String(o.status||''))){}else if(/delivered/i.test(o.deliveryStatus||'')){o.status='Delivered';if(!o.deliveredAt)o.deliveredAt=new Date().toISOString()}else if(/out for delivery|in transit|shipped|picked/i.test(o.deliveryStatus||'')&&o.status!=='Delivered')o.status='Shipped';save('aehran_admin_orders_cache',orders);window.__aehranFirebaseUpdateOrder?.(o.id,{status:o.status,deliveredAt:o.deliveredAt||null}).catch(()=>{});if(!silent)toast('Tracking updated');if(current==='orders')renderOrdersTable();if(current==='deliveryPartners')show('deliveryPartners');return true}catch(e){if(!silent)toast('Tracking refresh failed: '+String(e.message||e).slice(0,90));return false}}
 async function autoAssignPendingDeliveries(silent=false){if(window.__aehranAutoDeliveryRunning)return;const p=deliveryPartners.filter(x=>x.enabled&&x.autoAssign).sort((a,b)=>(a.priority||99)-(b.priority||99))[0];if(!p){if(!silent)toast('No auto-delivery partner is enabled');return}const pending=orders.filter(o=>['Placed','Confirmed','Packed'].includes(o.status)&&!o.deliveryPartnerId&&!o.awb&&!o.trackingId&&!o.deliveryAutoAttemptedAt);if(!pending.length){if(!silent)toast('No new orders need automatic delivery');return}window.__aehranAutoDeliveryRunning=true;let ok=0;try{for(const o of pending){if(await createDeliveryForOrder(o.id,true))ok++}}finally{window.__aehranAutoDeliveryRunning=false}if(!silent)toast(ok+' of '+pending.length+' deliveries created');if(current==='deliveryPartners')show('deliveryPartners');if(current==='orders')renderOrdersTable()}
 function scheduleAutoDeliveries(){clearTimeout(window.__aehranAutoDeliveryTimer);window.__aehranAutoDeliveryTimer=setTimeout(()=>autoAssignPendingDeliveries(true),650)}
 function orderDeliveryCell(o){const p=deliveryPartnerById(o.deliveryPartnerId),name=o.courier||p?.name||'Not assigned',code=o.awb||o.trackingId||'';return `${esc(name)}${code?`<br><small>${esc(code)}</small>`:''}${o.deliveryStatus?`<br><span class="delivery-status ${/delivered/i.test(o.deliveryStatus)?'ok':'warn'}">${esc(o.deliveryStatus)}</span>`:''}`}
 function orderDeliveryActions(o){return !o.deliveryPartnerId&&!o.awb&&!o.trackingId?`<button class="btn ghost small" onclick="createDeliveryForOrder('${o.id}')">Create delivery</button>`:`<button class="btn ghost small" onclick="refreshDeliveryTracking('${o.id}')">Track delivery</button>${o.trackingUrl?`<button class="btn ghost small" onclick="window.open('${attr(o.trackingUrl)}','_blank')">Open tracking ↗</button>`:''}`}
 
-function ordersPage(){ensureOrderLabels();return `${head('Orders','Every order gets an automatic label, with optional courier creation and live tracking through Delivery Partners.',`<button class="btn ghost" onclick="show('deliveryPartners')">Delivery partners</button><button class="btn ghost" onclick="exportOrders()">Export CSV</button>`)}<div class="section-card" style="margin-bottom:14px"><h2>Shipping document defaults</h2><p>Used when an order does not already contain courier/seller fields. Courier AWB and live status can be populated by the delivery partner adapter.</p><div class="form-grid"><div class="field"><label>Seller / Sold By</label><input id="labelSeller" value="${attr(localStorage.getItem('aehran_label_seller')||'AEHRAN — THE ROYAL OF ETHNIC')}" onchange="localStorage.setItem('aehran_label_seller',this.value);toast('Seller saved')"></div><div class="field"><label>Seller address</label><input id="labelSellerAddress" value="${attr(localStorage.getItem('aehran_label_seller_address')||'Kolkata, West Bengal, India')}" onchange="localStorage.setItem('aehran_label_seller_address',this.value);toast('Seller address saved')"></div><div class="field"><label>GSTIN (optional)</label><input id="labelGstin" value="${attr(localStorage.getItem('aehran_label_gstin')||'')}" placeholder="GSTIN if applicable" onchange="localStorage.setItem('aehran_label_gstin',this.value);toast('GSTIN saved')"></div><div class="field"><label>Default courier</label><input id="labelCourier" value="${attr(localStorage.getItem('aehran_label_courier')||'AEHRAN Logistics')}" onchange="localStorage.setItem('aehran_label_courier',this.value);toast('Courier default saved')"></div><div class="field"><label>Sorting hub</label><input id="labelHub" value="${attr(localStorage.getItem('aehran_label_hub')||'KOL')}" onchange="localStorage.setItem('aehran_label_hub',this.value);toast('Sorting hub saved')"></div><div class="field"><label>Class / route code</label><input id="labelClass" value="${attr(localStorage.getItem('aehran_label_class')||'E')}" maxlength="6" onchange="localStorage.setItem('aehran_label_class',this.value);toast('Class code saved')"></div></div></div><div class="search-row"><input class="input" id="orderSearch" placeholder="Search order, name, email..." oninput="renderOrdersTable()"><select id="orderStatus" onchange="renderOrdersTable()"><option value="">All statuses</option>${['Placed','Confirmed','Packed','Shipped','Delivered','Cancelled'].map(x=>`<option>${x}</option>`).join('')}</select><button class="btn ghost small" onclick="autoAssignPendingDeliveries()">Run auto-delivery</button></div><div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Date</th><th>Total</th><th>Payment</th><th>Status</th><th>Delivery</th><th></th></tr></thead><tbody id="ordersTbody"></tbody></table></div><script>setTimeout(renderOrdersTable,0)<\/script>`}
-function renderOrdersTable(){const tb=document.getElementById('ordersTbody');if(!tb)return;const q=(document.getElementById('orderSearch')?.value||'').toLowerCase(),st=document.getElementById('orderStatus')?.value||'';const list=orders.slice().reverse().filter(o=>(!st||o.status===st)&&JSON.stringify(o).toLowerCase().includes(q));tb.innerHTML=list.map(o=>`<tr><td><b>${esc(o.id)}</b><br><small>${o.items?.length||o.products?.length||0} items</small><br><span class="label-ready">Label ready</span></td><td>${esc(o.name||o.customer_name||'—')}<br><small>${esc(o.email||'')}</small></td><td>${new Date(o.date||Date.now()).toLocaleDateString('en-IN')}</td><td><b>${money(o.total??o.total_amount??0)}</b></td><td>${esc(o.payment||o.payment_mode||'')}</td><td><select onchange="setOrderStatus('${o.id}',this.value)">${['Placed','Confirmed','Packed','Shipped','Delivered','Cancelled'].map(x=>`<option ${x===o.status?'selected':''}>${x}</option>`).join('')}</select>${o.cancelledBy==='user'?'<br><small style="color:#a53e3e;font-weight:600">Cancelled by user</small>':''}</td><td>${orderDeliveryCell(o)}</td><td><div class="order-actions"><button class="btn ghost small" onclick="orderDetails('${o.id}')">View</button>${orderDeliveryActions(o)}<button class="btn small gold" onclick="downloadOrderPack('${o.id}')">Download PDF & Label</button><button class="btn ghost small" onclick="previewOrderPack('${o.id}')">Preview A4</button><button class="btn ghost small" onclick="printOrderPack('${o.id}')">Print A4</button><button class="btn small" onclick="downloadOrderPDF('${o.id}')">Order PDF</button><button class="btn ghost small" onclick="downloadOrderLabel('${o.id}')">Label only</button></div></td></tr>`).join('')||`<tr><td colspan="8"><div class="empty">No matching orders.</div></td></tr>`}
-function setOrderStatus(id,status){const o=orders.find(x=>x.id===id);if(o){o.status=status;o.statusUpdatedAt=new Date().toISOString();if(status!=='Cancelled'){delete o.cancelledBy;delete o.cancelledAt}if(status==='Delivered'){if(!o.deliveredAt)o.deliveredAt=o.statusUpdatedAt}else delete o.deliveredAt;commit('Order '+id+' updated');renderOrdersTable()}}
+function ordersPage(){ensureOrderLabels();return `${head('Orders','Every order gets an automatic label, with optional courier creation and live tracking through Delivery Partners.',`<button class="btn ghost" onclick="window.__aehranFirebaseOrdersRefresh?.()">Refresh live orders</button><button class="btn ghost" onclick="show('deliveryPartners')">Delivery partners</button><button class="btn ghost" onclick="exportOrders()">Export CSV</button>`)}<div id="aeOrdersSyncBanner" class="mini-note" style="padding:10px 14px;border:1px solid var(--line);background:#fbfaf8;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>Checking realtime order connection…</span><button class="btn ghost small" type="button" onclick="window.__aehranReconnectOrdersFeed?.()">Reconnect</button></div><div class="section-card" style="margin-bottom:14px"><h2>Shipping document defaults</h2><p>Used when an order does not already contain courier/seller fields. Courier AWB and live status can be populated by the delivery partner adapter.</p><div class="form-grid"><div class="field"><label>Seller / Sold By</label><input id="labelSeller" value="${attr(localStorage.getItem('aehran_label_seller')||'AEHRAN — THE ROYAL OF ETHNIC')}" onchange="localStorage.setItem('aehran_label_seller',this.value);toast('Seller saved')"></div><div class="field"><label>Seller address</label><input id="labelSellerAddress" value="${attr(localStorage.getItem('aehran_label_seller_address')||'Kolkata, West Bengal, India')}" onchange="localStorage.setItem('aehran_label_seller_address',this.value);toast('Seller address saved')"></div><div class="field"><label>GSTIN (optional)</label><input id="labelGstin" value="${attr(localStorage.getItem('aehran_label_gstin')||'')}" placeholder="GSTIN if applicable" onchange="localStorage.setItem('aehran_label_gstin',this.value);toast('GSTIN saved')"></div><div class="field"><label>Default courier</label><input id="labelCourier" value="${attr(localStorage.getItem('aehran_label_courier')||'AEHRAN Logistics')}" onchange="localStorage.setItem('aehran_label_courier',this.value);toast('Courier default saved')"></div><div class="field"><label>Sorting hub</label><input id="labelHub" value="${attr(localStorage.getItem('aehran_label_hub')||'KOL')}" onchange="localStorage.setItem('aehran_label_hub',this.value);toast('Sorting hub saved')"></div><div class="field"><label>Class / route code</label><input id="labelClass" value="${attr(localStorage.getItem('aehran_label_class')||'E')}" maxlength="6" onchange="localStorage.setItem('aehran_label_class',this.value);toast('Class code saved')"></div></div></div><div class="search-row"><input class="input" id="orderSearch" placeholder="Search order, name, email..." oninput="renderOrdersTable()"><select id="orderStatus" onchange="renderOrdersTable()"><option value="">All statuses</option>${['Placed','Confirmed','Packed','Shipped','Delivered','Cancelled'].map(x=>`<option>${x}</option>`).join('')}</select><button class="btn ghost small" onclick="autoAssignPendingDeliveries()">Run auto-delivery</button></div><div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Date</th><th>Total</th><th>Payment</th><th>Status</th><th>Delivery</th><th></th></tr></thead><tbody id="ordersTbody"></tbody></table></div><script>setTimeout(()=>{renderOrdersTable();window.__aehranUpdateOrdersBanner?.()},0)<\/script>`}
+function renderOrdersTable(){const tb=document.getElementById('ordersTbody');if(!tb)return;window.__aehranUpdateOrdersBanner?.();const q=(document.getElementById('orderSearch')?.value||'').toLowerCase(),st=document.getElementById('orderStatus')?.value||'';const list=orders.slice().reverse().filter(o=>(!st||o.status===st)&&JSON.stringify(o).toLowerCase().includes(q));const feed=window.__aehranOrdersFeedState||{};const emptyMsg=feed.status==='loading'?'Loading orders from Firebase Realtime Database…':(feed.status==='permission_denied'||feed.status==='error'?'Unable to load live orders ('+esc(feed.errorCode||feed.message||'error')+'). Check permissions or click Reconnect.':(!orders.length?'No orders placed yet.':'No matching orders.'));tb.innerHTML=list.map(o=>`<tr><td><b>${esc(o.id)}</b><br><small>${o.items?.length||o.products?.length||0} items</small><br><span class="label-ready">Label ready</span></td><td>${esc(o.name||o.customer_name||'—')}<br><small>${esc(o.email||'')}</small></td><td>${new Date(o.date||Date.now()).toLocaleDateString('en-IN')}</td><td><b>${money(o.total??o.total_amount??0)}</b></td><td>${esc(o.payment||o.payment_mode||'')}</td><td><select onchange="setOrderStatus('${o.id}',this.value)">${['Placed','Confirmed','Packed','Shipped','Delivered','Cancelled'].map(x=>`<option ${x===o.status?'selected':''}>${x}</option>`).join('')}</select>${o.cancelledBy==='user'?'<br><small style="color:#a53e3e;font-weight:600">Cancelled by user</small>':''}</td><td>${orderDeliveryCell(o)}</td><td><div class="order-actions"><button class="btn ghost small" onclick="orderDetails('${o.id}')">View</button>${orderDeliveryActions(o)}<button class="btn small gold" onclick="downloadOrderPack('${o.id}')">Download PDF & Label</button><button class="btn ghost small" onclick="previewOrderPack('${o.id}')">Preview A4</button><button class="btn ghost small" onclick="printOrderPack('${o.id}')">Print A4</button><button class="btn small" onclick="downloadOrderPDF('${o.id}')">Order PDF</button><button class="btn ghost small" onclick="downloadOrderLabel('${o.id}')">Label only</button></div></td></tr>`).join('')||`<tr><td colspan="8"><div class="empty">${emptyMsg}</div></td></tr>`}
+function setOrderStatus(id,status){const o=orders.find(x=>String(x.id)===String(id));if(!o)return;const now=new Date().toISOString();o.status=status;o.statusUpdatedAt=now;if(status!=='Cancelled'){delete o.cancelledBy;delete o.cancelledAt}if(status==='Delivered'){if(!o.deliveredAt)o.deliveredAt=now}else delete o.deliveredAt;const patch={status,statusUpdatedAt:now,deliveredAt:status==='Delivered'?(o.deliveredAt||now):null};if(status!=='Cancelled'){patch.cancelledBy=null;patch.cancelledAt=null}commit('Order '+id+' updated');window.__aehranFirebaseUpdateOrder?.(id,patch).catch(err=>toast('Order sync error: '+String(err?.code||err?.message||'error').slice(0,60)));renderOrdersTable()}
 function orderDetails(id){const o=orders.find(x=>x.id===id);if(!o)return;const rr=returnsDB.find(r=>r.orderId===o.id),p=deliveryPartnerById(o.deliveryPartnerId);openModal(`<div class="modal-head"><div><div class="label">ORDER ${esc(o.id)}</div><h2>${esc(o.name||'Customer')}</h2></div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${orderDeliveryActions(o)}<button class="btn small gold" onclick="downloadOrderPack('${o.id}')">Download PDF & Label</button><button class="btn ghost small" onclick="previewOrderPack('${o.id}')">Preview A4</button><button class="btn ghost small" onclick="printOrderPack('${o.id}')">Print A4</button><button class="btn small" onclick="downloadOrderPDF('${o.id}')">Order PDF</button><button class="btn ghost small" onclick="downloadOrderLabel('${o.id}')">Label only</button><button class="close" onclick="closeModal()">✕</button></div></div>${o.cancelledBy==='user'?`<div class="section-card" style="border-color:#e3b7b7"><h2 style="color:#a53e3e">Cancelled by user</h2><p>${o.cancelledAt?esc(new Date(o.cancelledAt).toLocaleString('en-IN')):''}</p></div>`:''}<div class="section-card"><h2>Customer & delivery address</h2><p>${esc(o.email||'')} · ${esc(o.phone||'')}</p><div style="font-size:11px;line-height:1.7">${esc(o.address||'')}</div></div><div class="section-card"><h2>Courier delivery</h2><div class="list-row"><div><b>${esc(o.courier||p?.name||'Not assigned')}</b><small>AWB / Tracking: ${esc(o.awb||o.trackingId||'—')}</small></div><span class="delivery-status ${/delivered/i.test(o.deliveryStatus||'')?'ok':o.deliveryStatus?'warn':''}">${esc(o.deliveryStatus||'Not created')}</span></div>${o.deliveryError?`<div class="backend-note" style="margin-top:10px">Last courier error: ${esc(o.deliveryError)}</div>`:''}</div><div class="section-card"><h2>Items</h2>${(o.items||[]).map(i=>`<div class="list-row"><div><b>${esc(i.name)}</b><small>${i.fatherSize?`Father Size: ${esc(i.fatherSize)} · Son Size: ${esc(i.sonSize)} · `:`Size ${esc(i.size||'')} · `}${esc(i.color||'')} · Qty ${i.qty}</small></div><b>${money(i.price*i.qty)}</b></div>`).join('')}</div><div class="section-card"><h2>Payment & total</h2><div class="list-row"><div><b>${esc(o.payment||'')}</b><small>Coupon: ${esc(o.coupon||'None')}</small></div><strong>${money(o.total)}</strong></div></div>${rr?`<div class="section-card"><h2>Return / refund</h2><div class="list-row"><div><b>${esc(rr.status||'Requested')}</b><small>${esc(rr.reason||'')}</small></div><strong>${money(rr.amount||0)}</strong></div></div>`:''}`)}
 function __aehranPdfMoney(n){return 'INR '+Math.round(Number(n)||0).toLocaleString('en-IN')}
 function __aehranWrap(ctx,text,maxWidth){text=String(text??'—');const words=text.split(/\s+/),lines=[];let line='';for(const word of words){const test=line?line+' '+word:word;if(ctx.measureText(test).width>maxWidth&&line){lines.push(line);line=word}else line=test}if(line)lines.push(line);return lines.length?lines:['—']}
@@ -767,7 +767,7 @@ function deleteDiscount(i){cms.discounts.splice(i,1);commit('Discount deleted');
 function uniqueCustomers(){const m=new Map();orders.forEach(o=>{const k=(o.email||o.phone||o.name||'guest').toLowerCase();if(!m.has(k))m.set(k,{name:o.name,email:o.email,phone:o.phone,orders:0,spend:0,last:o.date});const c=m.get(k);c.orders++;c.spend+=Number(o.total||0);if(new Date(o.date)>new Date(c.last))c.last=o.date});const p=load('aehran_profile',null);if(p){const k=(p.email||p.phone||p.name||'profile').toLowerCase();if(!m.has(k))m.set(k,{name:p.name,email:p.email,phone:p.phone,orders:0,spend:0,last:null})}return [...m.values()]}
 function customersPage(){const c=uniqueCustomers();const sub=localStorage.getItem('aehran_newsletter');const subs=load('aehran_subscribers',[]);return `${head('Customers','Customer profiles are derived from account data and placed orders.') }<div class="cards" style="margin-bottom:15px"><div class="stat"><label>Customers</label><strong>${c.length}</strong></div><div class="stat"><label>Repeat buyers</label><strong>${c.filter(x=>x.orders>1).length}</strong></div><div class="stat"><label>Newsletter</label><strong>${new Set([sub,...subs].filter(Boolean)).size}</strong></div><div class="stat"><label>Customer revenue</label><strong>${money(c.reduce((s,x)=>s+x.spend,0))}</strong></div></div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>Phone</th><th>Orders</th><th>Total spend</th><th>Last order</th></tr></thead><tbody>${c.map(x=>`<tr><td><b>${esc(x.name||'Customer')}</b><br><small>${esc(x.email||'')}</small></td><td>${esc(x.phone||'—')}</td><td>${x.orders}</td><td>${money(x.spend)}</td><td>${x.last?new Date(x.last).toLocaleDateString('en-IN'):'—'}</td></tr>`).join('')||`<tr><td colspan="5"><div class="empty">No customers yet.</div></td></tr>`}</tbody></table></div>`}
 function reviewsPage(){const list=[];Object.entries(reviewsDB).forEach(([pid,arr])=>(arr||[]).forEach((r,i)=>list.push({pid,i,...r})));return `${head('Reviews','Moderate customer-submitted product reviews.') }<div class="table-wrap"><table><thead><tr><th>Product</th><th>Reviewer</th><th>Rating</th><th>Review</th><th>Date</th><th></th></tr></thead><tbody>${list.map(r=>{const p=products.find(x=>x.id===r.pid);return `<tr><td>${esc(p?.name||r.pid)}</td><td><b>${esc(r.name)}</b><br><small>${esc(r.title||'')}</small></td><td>★ ${r.stars}</td><td style="max-width:340px">${esc(r.text)}</td><td>${r.date?new Date(r.date).toLocaleDateString('en-IN'):'—'}</td><td><button class="btn danger small" onclick="deleteReview('${r.pid}',${r.i})">Delete</button></td></tr>`}).join('')||`<tr><td colspan="6"><div class="empty">No submitted reviews yet.</div></td></tr>`}</tbody></table></div>`}
-function deleteReview(pid,i){if(!confirm('Delete this customer review permanently?'))return;if(!reviewsDB[pid])return;reviewsDB[pid].splice(i,1);if(!reviewsDB[pid].length)delete reviewsDB[pid];commit('Review removed');show('reviews')}
+function deleteReview(pid,i){if(!confirm('Delete this customer review permanently?'))return;if(!Array.isArray(reviewsDB[pid]))return;const removed=reviewsDB[pid][i];reviewsDB[pid].splice(i,1);if(!reviewsDB[pid].length)delete reviewsDB[pid];commit('Review removed');window.__aehranFirebaseDeleteReview?.(pid,removed,reviewsDB[pid]||[]).catch(()=>{});show('reviews')}
 
 function returnsPage(){
  const pending=returnsDB.filter(r=>!['Refunded','Rejected'].includes(r.status)).length,refunded=returnsDB.filter(r=>r.status==='Refunded').reduce((a,r)=>a+Number(r.amount||0),0);
@@ -873,7 +873,7 @@ function openStorefront(){let url=localStorage.getItem('aehran_storefront_url');
 function openModal(html){document.getElementById('modal').innerHTML=html;document.getElementById('modalWrap').classList.add('open')}
 function closeModal(){document.getElementById('modalWrap').classList.remove('open')}
 function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(window.__t);window.__t=setTimeout(()=>t.classList.remove('show'),2200)}
-window.addEventListener('storage',e=>{if(['aehran_orders','aehran_products','aehran_reviews','aehran_returns','aehran_payment_settlements','aehran_cms','aehran_media','aehran_delivery_partners','aehran_admin_users'].includes(e.key)&&sessionStorage.getItem('aehran_admin_panel')==='1'){products=load('aehran_products',SEED_PRODUCTS);orders=window.aeDedupeOrders(load('aehran_orders',[]));ensureOrderLabels();reviewsDB=load('aehran_reviews',{});returnsDB=load('aehran_returns',[]);paymentSettlements=load('aehran_payment_settlements',{});cms=load('aehran_cms',DEFAULT_CMS);media=load('aehran_media',[]);deliveryPartners=load('aehran_delivery_partners',DEFAULT_DELIVERY_PARTNERS);adminUsers=load('aehran_admin_users',DEFAULT_ADMIN_USERS);if(e.key==='aehran_orders')scheduleAutoDeliveries();if(['dashboard','orders','returns','payments','products','categoryControl','banners','homepage','navigation','display','deliveryPartners','users','gst','gstReport'].includes(current))show(current)}});
+window.addEventListener('storage',e=>{if(['aehran_admin_orders_cache','aehran_products','aehran_reviews','aehran_admin_returns_cache','aehran_payment_settlements','aehran_cms','aehran_media','aehran_delivery_partners','aehran_admin_users'].includes(e.key)&&sessionStorage.getItem('aehran_admin_panel')==='1'){products=load('aehran_products',SEED_PRODUCTS);orders=window.aeDedupeOrders(load('aehran_admin_orders_cache',[]));ensureOrderLabels();reviewsDB=load('aehran_reviews',{});returnsDB=load('aehran_admin_returns_cache',[]);paymentSettlements=load('aehran_payment_settlements',{});cms=load('aehran_cms',DEFAULT_CMS);media=load('aehran_media',[]);deliveryPartners=load('aehran_delivery_partners',DEFAULT_DELIVERY_PARTNERS);adminUsers=load('aehran_admin_users',DEFAULT_ADMIN_USERS);if(e.key==='aehran_admin_orders_cache')scheduleAutoDeliveries();if(['dashboard','orders','returns','payments','products','categoryControl','banners','homepage','navigation','display','deliveryPartners','users','gst','gstReport'].includes(current))show(current)}});
 renderApp();
 
 
@@ -884,9 +884,15 @@ renderApp();
   const cacheKey='aehran_dbimg_preview_cache_v2';
   function readCache(){try{return JSON.parse(localStorage.getItem(cacheKey)||'{}')||{}}catch(e){return {}}}
   function writeCache(key,data){try{const c=readCache();c[key]=data;const keys=Object.keys(c);while(keys.length>8)delete c[keys.shift()];localStorage.setItem(cacheKey,JSON.stringify(c))}catch(e){}}
-  async function restUrl(path){let u=DB+'/'+path.replace(/^\//,'')+'.json';try{const token=await window.__aehranFirebaseAuthToken?.();if(token)u+='?auth='+encodeURIComponent(token)}catch(e){}return u}
-  async function restGet(path){const r=await fetch(await restUrl(path),{cache:'no-store'});if(!r.ok)throw new Error('Firebase read '+r.status);return await r.json()}
-  async function restPut(path,value){const r=await fetch(await restUrl(path),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});if(!r.ok)throw new Error('Firebase write '+r.status);return await r.json()}
+  async function restUrl(path,requireToken=false){
+    let u=DB+'/'+path.replace(/^\//,'')+'.json';
+    const token=await window.__aehranFirebaseAuthToken?.().catch(()=>null);
+    if(requireToken&&!token)throw new Error('Admin Firebase session not ready');
+    if(token)u+='?auth='+encodeURIComponent(token);
+    return u;
+  }
+  async function restGet(path){const r=await fetch(await restUrl(path,false),{cache:'no-store'});if(!r.ok)throw new Error('Firebase read '+r.status);return await r.json()}
+  async function restPut(path,value){const r=await fetch(await restUrl(path,true),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});if(!r.ok)throw new Error('Firebase write '+r.status);return await r.json()}
   async function sha(data){try{const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));return 'img_'+Array.from(new Uint8Array(h)).slice(0,12).map(x=>x.toString(16).padStart(2,'0')).join('')+'_'+data.length.toString(36)}catch(e){return 'img_'+Date.now()+'_'+Math.random().toString(36).slice(2,10)}}
   async function restResolve(value){
     if(typeof value!=='string'||!value.startsWith('dbimg:'))return value||'';
@@ -953,10 +959,11 @@ renderApp();
 </script>
 
 <script type="module" id="aehran-admin-image-db-module">
-import {initializeApp,getApps,getApp} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
+import {initializeApp,getApps} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
 import {getDatabase,ref,get,set} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
 const config={apiKey:"AIzaSyBmdVZbj1L6hF7mfsxI0XD3KoI3NrSuNjg",authDomain:"aehran123.firebaseapp.com",databaseURL:"https://aehran123-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"aehran123",storageBucket:"aehran123.firebasestorage.app",messagingSenderId:"1052165867764",appId:"1:1052165867764:web:638b4b01424ec6a4ee76a1",measurementId:"G-965R6T00TK"};
-const app=getApps().length?getApp():initializeApp(config),db=getDatabase(app),IMAGE_ROOT='aehran_image_store_v1',cache=new Map(),pending=new Map();
+const ADMIN_APP_NAME='aehran-admin';
+const app=getApps().find(a=>a.name===ADMIN_APP_NAME)||initializeApp(config,ADMIN_APP_NAME),db=getDatabase(app),IMAGE_ROOT='aehran_image_store_v1',cache=new Map(),pending=new Map();
 const keyFor=async data=>{try{const bytes=new TextEncoder().encode(data);const hash=await crypto.subtle.digest('SHA-256',bytes);return 'img_'+[...new Uint8Array(hash)].slice(0,12).map(b=>b.toString(16).padStart(2,'0')).join('')+'_'+data.length.toString(36)}catch(e){return 'img_'+Date.now()+'_'+Math.random().toString(36).slice(2,10)}};
 window.__aehranUploadDbImage=async(data,name='AEHRAN image')=>{if(typeof data!=='string'||!data.startsWith('data:image/'))throw new Error('Invalid image data');const key=await keyFor(data),payload={data,name:String(name||'AEHRAN image').slice(0,120),updatedAt:Date.now()};let lastErr=null;for(let attempt=1;attempt<=3;attempt++){try{await set(ref(db,`${IMAGE_ROOT}/${key}`),payload);cache.set(key,data);return 'dbimg:'+key}catch(e){lastErr=e;if(attempt<3)await new Promise(r=>setTimeout(r,350*attempt))}}throw lastErr||new Error('Image upload failed')};
 async function resolveDbImage(value){if(typeof value!=='string'||!value.startsWith('dbimg:'))return value;const key=value.slice(6);if(cache.has(key))return cache.get(key);if(pending.has(key))return pending.get(key);const p=get(ref(db,`${IMAGE_ROOT}/${key}`)).then(s=>{const v=s.exists()?s.val():null,d=typeof v==='string'?v:v?.data||'';if(d)cache.set(key,d);pending.delete(key);return d}).catch(e=>{pending.delete(key);console.warn('AEHRAN image load failed',key,e);return ''});pending.set(key,p);return p}
@@ -1009,20 +1016,36 @@ new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes||[]){if(
    }
    return remote===undefined?base:remote
  }
+ function __aehranNormalizeReviews(raw){
+   const out={};
+   if(!raw||typeof raw!=='object')return out;
+   for(const [pid,val] of Object.entries(raw)){
+     if(Array.isArray(val))out[pid]=val.filter(Boolean);
+     else if(val&&typeof val==='object')out[pid]=Object.entries(val).filter(([,x])=>x&&typeof x==='object').map(([rid,x])=>({id:x.id||rid,...x}));
+   }
+   return out;
+ }
 
  window.AEHRAN_ADMIN_BANNER_BRIDGE={applyRemote(list){if(__aehranBannerWritePending)return;if(Array.isArray(list)){bannerManager=list.filter(Boolean);normalizeBannerManager();saveBannerManagerLocal();if(sessionStorage.getItem('aehran_admin_panel')==='1'&&current==='banners'){try{show('banners')}catch(e){}}}}};
-window.AEHRAN_ADMIN_BRIDGE={applyCustomerAccounts(list){customerAccounts=Array.isArray(list)?list:[];if(sessionStorage.getItem('aehran_admin_panel')==='1'&&current==='logins'){try{show('logins')}catch(e){}}},snapshot(){const safeCms=clone(cms);delete safeCms.hero;return {products,orders,reviews:reviewsDB,cms:safeCms,media,returns:returnsDB,paymentSettlements,customerUsers,collections:Array.isArray(COLLECTIONS)?COLLECTIONS:[],banners:Array.isArray(bannerManager)?bannerManager:[] }},adminUsersSnapshot(){return adminUsers.map(u=>({id:u.id,name:u.name,email:u.email,role:u.role,active:u.active!==false,salt:u.salt,passwordHash:u.passwordHash,createdAt:u.createdAt||'',lastLoginAt:u.lastLoginAt||''}))},applyAdminUsers(list=[]){if(!Array.isArray(list)||!list.length)return;adminUsers=list;save('aehran_admin_users',adminUsers);window.__aehranAdminAccountsReady=true;const logged=sessionStorage.getItem('aehran_admin_user_id');if(logged&&!adminUsers.some(u=>u.id===logged&&u.active)){sessionStorage.removeItem('aehran_admin_panel');sessionStorage.removeItem('aehran_admin_user_id')}if(document.getElementById('root')){try{renderApp()}catch(e){}}},applyRemote(d={}){window.__aehranApplyingRemote=true;try{if(Array.isArray(d.products)){products=__aehranMergeProducts(d.products);save('aehran_products',products)}if(Array.isArray(d.orders)){orders=window.aeDedupeOrders(d.orders);ensureOrderLabels();save('aehran_orders',orders);setTimeout(scheduleAutoDeliveries,500)}if(d.reviews&&typeof d.reviews==='object'){reviewsDB=d.reviews;save('aehran_reviews',reviewsDB)}if(d.cms&&typeof d.cms==='object'){cms=__aehranMergeCMS(cms,__aehranNormalizeRemoteCMS(d.cms));delete cms.hero;if(aeFixReturnPolicy()&&!window.__aeRetPolicyPushed&&sessionStorage.getItem('aehran_admin_panel')==='1'){window.__aeRetPolicyPushed=true;setTimeout(()=>{try{commit('Return policy updated to 3 days')}catch(e){}},1200)}save('aehran_cms',cms)}if(Array.isArray(d.media)){if(window.__aehranMediaUploadActive){const byUrl=new Map(d.media.map(x=>[x?.url,x]));(media||[]).forEach(x=>{if(x?.url&&!byUrl.has(x.url))byUrl.set(x.url,x)});media=[...byUrl.values()]}else media=d.media;save('aehran_media',media)}if(Array.isArray(d.returns)){returnsDB=d.returns;save('aehran_returns',returnsDB)}if(d.paymentSettlements&&typeof d.paymentSettlements==='object'){paymentSettlements=d.paymentSettlements;save('aehran_payment_settlements',paymentSettlements)}if(Array.isArray(d.customerUsers)){customerUsers=d.customerUsers;save('aehran_customer_users',customerUsers)}if(Array.isArray(d.collections)){COLLECTIONS=d.collections.filter(Boolean);save('aehran_collections',COLLECTIONS)}/* Banner Manager v2 is authoritative at /bannersV2. Never overwrite its desktop+mobile records from the legacy root snapshot (d.banners), which may contain only desktop banners. */const e=document.getElementById('syncText');if(e)e.textContent='Firebase Live';if(sessionStorage.getItem('aehran_admin_panel')==='1'&&document.getElementById('content')){try{show(current)}catch(e){}}}finally{window.__aehranApplyingRemote=false}}};
+window.AEHRAN_ADMIN_BRIDGE={applyCustomerAccounts(list){customerAccounts=Array.isArray(list)?list:[];if(sessionStorage.getItem('aehran_admin_panel')==='1'&&current==='logins'){try{show('logins')}catch(e){}}},snapshot(){const safeCms=clone(cms);delete safeCms.hero;return {products,orders,reviews:reviewsDB,cms:safeCms,media,returns:returnsDB,paymentSettlements,customerUsers,collections:Array.isArray(COLLECTIONS)?COLLECTIONS:[],banners:Array.isArray(bannerManager)?bannerManager:[] }},adminUsersSnapshot(){return adminUsers.map(u=>({id:u.id,name:u.name,email:u.email,role:u.role,active:u.active!==false,salt:u.salt,passwordHash:u.passwordHash,createdAt:u.createdAt||'',lastLoginAt:u.lastLoginAt||''}))},applyAdminUsers(list=[]){if(!Array.isArray(list)||!list.length)return;adminUsers=list;save('aehran_admin_users',adminUsers);window.__aehranAdminAccountsReady=true;const logged=sessionStorage.getItem('aehran_admin_user_id');if(logged&&!adminUsers.some(u=>u.id===logged&&u.active)){sessionStorage.removeItem('aehran_admin_panel');sessionStorage.removeItem('aehran_admin_user_id')}if(document.getElementById('root')){try{renderApp()}catch(e){}}},applyRemote(d={}){window.__aehranApplyingRemote=true;try{let ordersOnly=true;if(Array.isArray(d.products)){ordersOnly=false;products=__aehranMergeProducts(d.products);save('aehran_products',products)}if(Array.isArray(d.orders)){orders=window.aeDedupeOrders(d.orders);ensureOrderLabels();save('aehran_admin_orders_cache',orders);setTimeout(scheduleAutoDeliveries,500)}else ordersOnly=false;if(d.reviews&&typeof d.reviews==='object'){ordersOnly=false;reviewsDB=__aehranNormalizeReviews(d.reviews);save('aehran_reviews',reviewsDB)}if(d.cms&&typeof d.cms==='object'){ordersOnly=false;cms=__aehranMergeCMS(cms,__aehranNormalizeRemoteCMS(d.cms));delete cms.hero;if(aeFixReturnPolicy()&&!window.__aeRetPolicyPushed&&sessionStorage.getItem('aehran_admin_panel')==='1'){window.__aeRetPolicyPushed=true;setTimeout(()=>{try{commit('Return policy updated to 3 days')}catch(e){}},1200)}save('aehran_cms',cms)}if(Array.isArray(d.media)){ordersOnly=false;if(window.__aehranMediaUploadActive){const byUrl=new Map(d.media.map(x=>[x?.url,x]));(media||[]).forEach(x=>{if(x?.url&&!byUrl.has(x.url))byUrl.set(x.url,x)});media=[...byUrl.values()]}else media=d.media;save('aehran_media',media)}if(Array.isArray(d.returns)){ordersOnly=false;returnsDB=d.returns;save('aehran_admin_returns_cache',returnsDB)}if(d.paymentSettlements&&typeof d.paymentSettlements==='object'){ordersOnly=false;paymentSettlements=d.paymentSettlements;save('aehran_payment_settlements',paymentSettlements)}if(Array.isArray(d.customerUsers)){ordersOnly=false;customerUsers=d.customerUsers;save('aehran_customer_users',customerUsers)}if(Array.isArray(d.collections)){ordersOnly=false;COLLECTIONS=d.collections.filter(Boolean);save('aehran_collections',COLLECTIONS)}if(sessionStorage.getItem('aehran_admin_panel')==='1'&&document.getElementById('content')){if(ordersOnly&&current==='orders'){try{renderOrdersTable();window.__aehranUpdateOrdersBanner?.()}catch(e){}}else{try{show(current)}catch(e){}}}}finally{window.__aehranApplyingRemote=false}}};
  if(typeof commit==='function'&&!commit.__fbWrapped){const old=commit;commit=function(msg='Changes saved'){old(msg);if(!window.__aehranApplyingRemote){const e=document.getElementById('syncText');if(e)e.textContent='Syncing Firebase…';window.__aehranFirebaseAdminSave?.(window.AEHRAN_ADMIN_BRIDGE.snapshot())}};commit.__fbWrapped=true}
  const ctl=['Products & stock','Product photos & multi-angle galleries','Kids / Men / Jackets / Wedding categories','Desktop & Mobile Banner Manager','Homepage / Trending / editorial text','Navigation','Logo / branding / theme','Checkout & payment labels','Product page offers & rewards','Orders & shipping labels','Returns / refunds','Reviews','Policies','SEO & footer','Media library'];
- backendPage=function(){return `${head('Firebase Realtime Sync','Admin changes are synced to the AEHRAN customer website in real time.')}<div class="grid2"><div class="section-card"><h2>Firebase connection</h2><div class="list-row"><div><b>Realtime Database</b><small>aehran123 · /aehran_store_v3</small></div><span class="status Delivered" id="firebaseAdminBadge">Connecting…</span></div><div class="list-row"><div><b>Image mode</b><small>Admin direct upload — optimized images are saved to the Firebase image branch and linked to products automatically.</small></div><span class="status Delivered">Admin Upload</span></div><p class="mini-note">Realtime Database keeps catalog/content/orders/settings separate from uploaded image payloads. Images uploaded from Admin are saved in the Firebase Realtime Database image branch and their dbimg references are synced with products; the storefront resolves those references automatically. Admin staff accounts sync separately under aehran_admin_accounts using hashed passwords. Courier API configuration stays local to this admin build.</p><div class="head-actions"><button class="btn" onclick="window.__aehranFirebaseAdminSave?.(window.AEHRAN_ADMIN_BRIDGE.snapshot())">Push current admin data</button><button class="btn ghost" onclick="window.__aehranFirebaseAdminReload?.()">Reload from Firebase</button></div></div><div class="section-card"><h2>A–Z cloud control</h2><div class="collection-grid">${ctl.map(x=>`<div class="collection-card"><b>${x}</b><small>Realtime sync</small></div>`).join('')}</div></div></div>`}
+ backendPage=function(){
+   const summary=window.__aehranAdminDiagnostics?.getSummary?.()||{};
+   const feed=window.__aehranOrdersFeedState||{};
+   const events=(window.__aehranAdminDiagnostics?.getEvents?.()||[]).slice().reverse().slice(0,25);
+   const badgeText=feed.status==='live'?'Firebase Live':(feed.status==='empty'?'Connected (0 orders)':(feed.status||'Connecting…'));
+   const diagRows=events.map(ev=>`<tr><td><small>${esc(new Date(ev.ts||Date.now()).toLocaleString('en-IN'))}</small></td><td><b>${esc(ev.category||'INFO')}</b></td><td>${esc(ev.operation||'—')}</td><td><code>${esc(ev.path||'—')}</code></td><td><code>${esc(ev.code||'ok')}</code></td><td>${esc(ev.message||'')}</td></tr>`).join('')||'<tr><td colspan="6"><div class="empty">No diagnostic events recorded yet.</div></td></tr>';
+   return `${head('Firebase Realtime Sync','Admin changes are synced to the AEHRAN customer website in real time.')}<div class="grid2"><div class="section-card"><h2>Firebase connection</h2><div class="list-row"><div><b>Realtime Database</b><small>aehran123 · /aehran_store_v3 (app: aehran-admin)</small></div><span class="status Delivered" id="firebaseAdminBadge">${esc(badgeText)}</span></div><div class="list-row"><div><b>Socket connection (.info/connected)</b><small>Realtime WebSocket state</small></div><span class="status ${summary.connected===true?'Delivered':'Cancelled'}">${summary.connected===true?'Connected':(summary.connected===false?'Disconnected':'Pending')}</span></div><div class="list-row"><div><b>Admin verification</b><small>Verified via aehran_admins/${summary.authUidPresent?'<uid>':'none'}</small></div><span class="status ${summary.adminVerified?'Delivered':'Cancelled'}">${summary.adminVerified?'Verified':'Unverified'}</span></div><div class="list-row"><div><b>Orders feed</b><small>${Number(feed.orderCount||0)} order(s) · Last sync ${feed.lastSyncAt?new Date(feed.lastSyncAt).toLocaleTimeString('en-IN'):'—'}</small></div><span class="status ${feed.status==='live'||feed.status==='empty'?'Delivered':'Cancelled'}">${esc(feed.status||'idle')}</span></div><div class="head-actions" style="margin-top:12px"><button class="btn" onclick="window.__aehranReconnectOrdersFeed?.()">Reconnect orders feed</button><button class="btn ghost" onclick="window.__aehranFirebaseOrdersRefresh?.()">Refresh orders</button><button class="btn ghost" onclick="window.__aehranFirebaseAdminSave?.(window.AEHRAN_ADMIN_BRIDGE.snapshot())">Sync settings</button></div></div><div class="section-card"><h2>A–Z cloud control</h2><div class="collection-grid">${ctl.map(x=>`<div class="collection-card"><b>${x}</b><small>Realtime sync</small></div>`).join('')}</div></div></div><div class="section-card" style="margin-top:16px"><h2>System Health & Diagnostics (${Number(summary.activeListenerCount||0)} active listeners)</h2><p class="mini-note">Tracks initialization, authentication sync, permission errors, connection drops, and malformed records without storing passwords, tokens, or private PII.</p><div class="table-wrap"><table><thead><tr><th>Time</th><th>Category</th><th>Operation</th><th>Path</th><th>Code</th><th>Message</th></tr></thead><tbody>${diagRows}</tbody></table></div></div>`;
+ };
 })();
 </script>
 
 <script type="module" id="aehran-firebase-admin-module">
-import {initializeApp,getApps,getApp} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
+import {initializeApp,getApps} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
 import {getAnalytics,isSupported as analyticsSupported} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-analytics.js";
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
-import {getDatabase,ref,get,set,onValue,update} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
+import {getAuth,onAuthStateChanged,onIdTokenChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-auth.js";
+import {getDatabase,ref,get,set,onValue,onChildAdded,onChildChanged,onChildRemoved,update} from "https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
 
 const firebaseConfig={
   apiKey:"AIzaSyBmdVZbj1L6hF7mfsxI0XD3KoI3NrSuNjg",
@@ -1034,25 +1057,158 @@ const firebaseConfig={
   appId:"1:1052165867764:web:638b4b01424ec6a4ee76a1",
   measurementId:"G-965R6T00TK"
 };
-const ROOT='aehran_store_v3',ADMIN_USERS_ROOT='aehran_admin_accounts',app=getApps().length?getApp():initializeApp(firebaseConfig);
-try{if(await analyticsSupported())getAnalytics(app)}catch(e){}
-const db=getDatabase(app),auth=getAuth(app);
-window.__aehranFirebaseSignIn=async(email,password)=>{const result=await signInWithEmailAndPassword(auth,String(email||'').trim().toLowerCase(),String(password||''));return result.user};
-window.__aehranFirebaseSignOut=async()=>{if(auth.currentUser)await signOut(auth)};
+const ADMIN_APP_NAME='aehran-admin';
+const ROOT='aehran_store_v3',ADMIN_USERS_ROOT='aehran_admin_accounts',ADMINS_ROOT='aehran_admins';
+
+/* Centralized Admin Diagnostics (sensitive fields scrubbed, matching firebase-diagnostics.js) */
+const diag=(()=>{
+  const CAT={INIT_FAILURE:'INIT_FAILURE',AUTH_FAILURE:'AUTH_FAILURE',PERMISSION_DENIED:'PERMISSION_DENIED',INVALID_REFERENCE:'INVALID_REFERENCE',ORDER_CREATE_FAILURE:'ORDER_CREATE_FAILURE',ORDER_FETCH_FAILURE:'ORDER_FETCH_FAILURE',LISTENER_FAILURE:'LISTENER_FAILURE',CONNECTION_INTERRUPTED:'CONNECTION_INTERRUPTED',CONNECTION_RESTORED:'CONNECTION_RESTORED',UNEXPECTED_RESPONSE:'UNEXPECTED_RESPONSE',ORDER_VALIDATION_ERROR:'ORDER_VALIDATION_ERROR',DUPLICATE_ORDER_ID:'DUPLICATE_ORDER_ID',AUTH_LISTENER_SYNC:'AUTH_LISTENER_SYNC',INFO:'INFO'};
+  const SENS=/^(password|pass|pwd|token|idtoken|accesstoken|refreshtoken|secret|keysecret|passwordhash|salt|signature|razorpaysignature|razorpaypaymentid|email|accountemail|phone|mobile|address|addressarea|pincode|street|city|state|name|customername|authorization|auth)$/i;
+  const redactStr=s=>String(s||'').replace(/([?&]auth=)[^&\s]+/gi,'$1[REDACTED]').replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi,'Bearer [REDACTED]').slice(0,400);
+  const sanitize=(v,d=0)=>{if(v==null)return null;if(d>3)return '[Truncated]';if(typeof v==='string')return redactStr(v);if(typeof v==='number'||typeof v==='boolean')return v;if(Array.isArray(v))return v.slice(0,20).map(x=>sanitize(x,d+1));if(typeof v==='object'){const o={};for(const [k,val] of Object.entries(v)){if(SENS.test(k)){o[k]=val?'[REDACTED]':'';continue}if(k==='uid'&&typeof val==='string'){o.uidPresent=!!val;o.uidTag=val?`uid_${val.slice(0,4)}***`:'';continue}o[k]=sanitize(val,d+1)}return o}return String(v)};
+  const codeOf=e=>{if(!e)return 'ok';const c=String(e.code||e.status||'').trim();if(c)return c;const m=String(e.message||e);if(/permission[_ -]?denied/i.test(m))return 'PERMISSION_DENIED';if(/unauthenticated|401/i.test(m))return 'unauthenticated';if(/network|offline|disconnected/i.test(m))return 'network-request-failed';return 'unknown'};
+  const classify=(e,fb)=>{const c=codeOf(e).toLowerCase(),m=String(e?.message||e||'').toLowerCase();if(c.includes('permission')||m.includes('permission'))return CAT.PERMISSION_DENIED;if(c.startsWith('auth/')||c.includes('unauthenticated'))return CAT.AUTH_FAILURE;if(c.includes('network')||c.includes('unavailable')||c.includes('disconnected'))return CAT.CONNECTION_INTERRUPTED;return fb||CAT.UNEXPECTED_RESPONSE};
+  const events=[],listeners=new Map(),state={audience:'admin',initialized:false,connected:null,authUidPresent:false,adminVerified:false,listenerAuthUidMatch:false,lastSyncAt:0,lastOrderAt:0,lastError:null};
+  function emit(level,category,details={}){
+    const entry={timestamp:new Date().toISOString(),ts:Date.now(),level,category,operation:details.operation||'unknown',path:redactStr(details.path||''),code:redactStr(details.code||(details.error?codeOf(details.error):'ok')),message:redactStr(details.message||details.error?.message||''),meta:sanitize(details.meta||null)};
+    events.push(entry);if(events.length>150)events.shift();
+    if(level==='error')state.lastError=entry;
+    if(level==='error')console.error('[AEHRAN-DIAG]['+entry.category+']',entry.operation,entry.path,entry.code,entry.message);
+    else if(level==='warn')console.warn('[AEHRAN-DIAG]['+entry.category+']',entry.operation,entry.path,entry.code,entry.message);
+    return entry;
+  }
+  return {
+    CATEGORIES:CAT,state,codeOf,classify,
+    recordError:(c,d={})=>emit('error',d.error?classify(d.error,c):c,d),
+    recordWarn:(c,d={})=>emit('warn',c,d),
+    recordInfo:(c,d={})=>emit('info',c,d),
+    trackListenerAttach:(name,path)=>{if(listeners.has(name))emit('warn',CAT.LISTENER_FAILURE,{operation:'attachListener',path,code:'duplicate-listener',message:'Replacing listener '+name});listeners.set(name,{path:redactStr(path),attachedAt:Date.now(),status:'active'})},
+    trackListenerDetach:name=>{listeners.delete(name)},
+    trackListenerError:(name,path,error)=>{const cur=listeners.get(name)||{path:redactStr(path)};cur.status='errored';cur.lastErrorAt=Date.now();listeners.set(name,cur);return emit('error',classify(error,CAT.LISTENER_FAILURE),{operation:'listener',path,error,meta:{listener:name}})},
+    setConnectionState:conn=>{const prev=state.connected;state.connected=Boolean(conn);if(prev===true&&!state.connected)emit('warn',CAT.CONNECTION_INTERRUPTED,{operation:'.info/connected',path:'.info/connected',code:'disconnected',message:'RTDB connection interrupted'});if(prev===false&&state.connected)emit('info',CAT.CONNECTION_RESTORED,{operation:'.info/connected',path:'.info/connected',code:'connected',message:'RTDB connection restored'})},
+    setAuthSyncState:({authUid,listenerUid,adminVerified})=>{state.authUidPresent=Boolean(authUid);if(typeof adminVerified==='boolean')state.adminVerified=adminVerified;state.listenerAuthUidMatch=Boolean(authUid&&listenerUid&&authUid===listenerUid);if(authUid&&listenerUid&&authUid!==listenerUid)emit('error',CAT.AUTH_LISTENER_SYNC,{operation:'authSyncCheck',path:'auth/listeners',code:'uid-mismatch',message:'Listener UID mismatch'})},
+    validateOrderSchema(o){const missing=[];if(!o||typeof o!=='object')return {valid:false,missing:['order']};for(const f of ['id','date','status','name','email']){if(o[f]==null||String(o[f]).trim()==='')missing.push(f)}if(o.total==null||!Number.isFinite(Number(o.total)))missing.push('total');const items=Array.isArray(o.items)?o.items:(o.items&&typeof o.items==='object'?Object.values(o.items):[]);if(!items.length)missing.push('items');return {valid:missing.length===0,missing,uidPresent:Boolean(o.uid)}},
+    getSummary:()=>({...state,activeListenerCount:listeners.size,activeListeners:[...listeners.entries()].map(([name,info])=>({name,...info})),eventCount:events.length}),
+    getEvents:()=>events.slice()
+  };
+})();
+window.__aehranAdminDiagnostics=diag;
+
+let app,db,auth;
+try{
+  app=getApps().find(a=>a.name===ADMIN_APP_NAME)||initializeApp(firebaseConfig,ADMIN_APP_NAME);
+  try{if(await analyticsSupported())getAnalytics(app)}catch(e){}
+  db=getDatabase(app);auth=getAuth(app);
+  diag.state.initialized=true;
+}catch(e){
+  diag.recordError(diag.CATEGORIES.INIT_FAILURE,{operation:'initializeApp',path:ROOT,error:e,message:'Firebase Admin app init failed'});
+  throw e;
+}
+
+window.__aehranFirebaseSignIn=async(email,password)=>{
+  try{const result=await signInWithEmailAndPassword(auth,String(email||'').trim().toLowerCase(),String(password||''));return result.user}
+  catch(e){diag.recordError(diag.CATEGORIES.AUTH_FAILURE,{operation:'signInWithEmailAndPassword',path:'auth/admin',error:e});throw e}
+};
+window.__aehranFirebaseSignOut=async()=>{try{stopLive()}catch(_){}if(auth.currentUser)await signOut(auth)};
 window.__aehranFirebaseAuthToken=async()=>auth.currentUser?await auth.currentUser.getIdToken():null;
+
 const arr=v=>Array.isArray(v)?v.filter(Boolean):(v&&typeof v==='object'?Object.values(v).filter(Boolean):[]);
 const safe=s=>String(s).replace(/[.#$\[\]/]/g,'_');
 const map=a=>Object.fromEntries((a||[]).filter(Boolean).map((x,i)=>[safe(x.id||x.labelId||x.url||('row_'+i)),x]));
-const status=t=>{const e=document.getElementById('syncText');if(e)e.textContent=t;const b=document.getElementById('firebaseAdminBadge');if(b)b.textContent=t};
+const normalizeReviews=raw=>{const out={};if(!raw||typeof raw!=='object')return out;for(const [pid,val] of Object.entries(raw)){if(Array.isArray(val))out[pid]=val.filter(Boolean);else if(val&&typeof val==='object')out[pid]=Object.entries(val).filter(([,x])=>x&&typeof x==='object').map(([rid,x])=>({id:x.id||rid,...x}))}return out};
+const sortOrders=list=>window.aeDedupeOrders(list).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+
+const feedState={status:'idle',connected:null,orderCount:0,lastSyncAt:0,errorCode:'',message:'',listenerUid:''};
+window.__aehranOrdersFeedState=feedState;
+
+function updateSyncBanner(){
+  const txt=document.getElementById('syncText'),badge=document.getElementById('firebaseAdminBadge'),banner=document.getElementById('aeOrdersSyncBanner');
+  let label='Connecting…',bannerHtml='Connecting to Firebase Realtime Database…',bg='#fbfaf8',border='var(--line)',color='';
+  if(feedState.connected===false){
+    label='Offline (reconnecting…)';
+    bannerHtml='<span><strong>Connection interrupted:</strong> Displayed orders may be cached. Waiting for Firebase reconnection…</span><button class="btn ghost small" type="button" onclick="window.__aehranReconnectOrdersFeed?.()">Retry</button>';
+    bg='#fff8eb';border='#e4c58a';color='#7a4f01';
+  }else if(feedState.status==='permission_denied'){
+    label='Orders blocked ('+String(feedState.errorCode||'PERMISSION_DENIED')+')';
+    bannerHtml='<span><strong>Permission denied:</strong> '+String(feedState.message||'Admin UID lacks permission on aehran_store_v3/orders.')+'</span><button class="btn ghost small" type="button" onclick="window.__aehranReconnectOrdersFeed?.()">Reconnect</button>';
+    bg='#fdf1f1';border='#e3b7b7';color='#9a2e2e';
+  }else if(feedState.status==='error'){
+    label='Sync error ('+String(feedState.errorCode||'error')+')';
+    bannerHtml='<span><strong>Order sync error:</strong> '+String(feedState.message||'Listener encountered an error.')+'</span><button class="btn ghost small" type="button" onclick="window.__aehranReconnectOrdersFeed?.()">Reconnect</button>';
+    bg='#fdf1f1';border='#e3b7b7';color='#9a2e2e';
+  }else if(feedState.status==='loading'){
+    label='Loading orders…';
+    bannerHtml='<span>Loading live orders from Firebase Realtime Database…</span>';
+  }else if(feedState.status==='empty'){
+    label='Firebase Live (0 orders)';
+    bannerHtml='<span><strong>Live:</strong> Connected to Firebase Realtime Database · 0 orders placed yet · Last check '+(feedState.lastSyncAt?new Date(feedState.lastSyncAt).toLocaleTimeString('en-IN'):'now')+'</span><button class="btn ghost small" type="button" onclick="window.__aehranFirebaseOrdersRefresh?.()">Refresh</button>';
+    bg='#f3faf4';border='#badbc0';color='#1f632e';
+  }else if(feedState.status==='live'){
+    label='Firebase Live';
+    bannerHtml='<span><strong>Live:</strong> '+feedState.orderCount+' order(s) synced · Realtime child listeners active · Last sync '+(feedState.lastSyncAt?new Date(feedState.lastSyncAt).toLocaleTimeString('en-IN'):'now')+'</span><button class="btn ghost small" type="button" onclick="window.__aehranFirebaseOrdersRefresh?.()">Refresh</button>';
+    bg='#f3faf4';border='#badbc0';color='#1f632e';
+  }
+  if(txt)txt.textContent=label;
+  if(badge)badge.textContent=label;
+  if(banner){banner.innerHTML=bannerHtml;banner.style.background=bg;banner.style.borderColor=border;banner.style.color=color}
+}
+window.__aehranUpdateOrdersBanner=updateSyncBanner;
+
 const cleanAdminUser=u=>({id:String(u?.id||''),name:String(u?.name||''),email:String(u?.email||'').trim().toLowerCase(),role:['Admin','Manager','Employee'].includes(u?.role)?u.role:'Employee',active:u?.active!==false,salt:String(u?.salt||''),passwordHash:String(u?.passwordHash||''),createdAt:String(u?.createdAt||''),lastLoginAt:String(u?.lastLoginAt||'')});
 const packAdminUsers=users=>Object.fromEntries((users||[]).map(cleanAdminUser).filter(u=>u.id&&u.email&&u.passwordHash).map(u=>[safe(u.id),u]));
 const unpackAdminUsers=v=>arr(v).map(cleanAdminUser).filter(u=>u.id&&u.email&&u.passwordHash);
 let adminUsersQueue=Promise.resolve();
 function saveAdminUsersCloud(users){adminUsersQueue=adminUsersQueue.then(async()=>{await set(ref(db,ADMIN_USERS_ROOT),packAdminUsers(users));window.__aehranAdminAccountsReady=true;return true});return adminUsersQueue}
 window.__aehranFirebaseAdminUsersSave=saveAdminUsersCloud;
-async function loadAdminUsersCloud(){const snap=await get(ref(db,ADMIN_USERS_ROOT));if(!snap.exists()){const seed=window.AEHRAN_ADMIN_BRIDGE?.adminUsersSnapshot?.()||[];await saveAdminUsersCloud(seed);window.AEHRAN_ADMIN_BRIDGE?.applyAdminUsers(seed)}else{const cloudUsers=unpackAdminUsers(snap.val());if(cloudUsers.length)window.AEHRAN_ADMIN_BRIDGE?.applyAdminUsers(cloudUsers)}window.__aehranAdminAccountsReady=true;return true}
-window.__aehranFirebaseAdminUsersReload=async()=>{await loadAdminUsersCloud();return true};
-window.__aehranAdminAccountsReadyPromise=loadAdminUsersCloud();
+
+async function loadAdminUsersCloud(){
+  const snap=await get(ref(db,ADMIN_USERS_ROOT));
+  if(!snap.exists()){
+    const seed=window.AEHRAN_ADMIN_BRIDGE?.adminUsersSnapshot?.()||[];
+    if(seed.length){await saveAdminUsersCloud(seed);window.AEHRAN_ADMIN_BRIDGE?.applyAdminUsers(seed)}
+  }else{
+    const cloudUsers=unpackAdminUsers(snap.val());
+    if(cloudUsers.length)window.AEHRAN_ADMIN_BRIDGE?.applyAdminUsers(cloudUsers);
+  }
+  window.__aehranAdminAccountsReady=true;
+  return true;
+}
+window.__aehranFirebaseAdminUsersReload=loadAdminUsersCloud;
+window.__aehranAdminAccountsReadyPromise=null;
+
+async function verifyAdminAccess(expectedEmail=''){
+  try{if(typeof auth.authStateReady==='function')await auth.authStateReady()}catch(_){}
+  const u=auth.currentUser;
+  if(!u)throw Object.assign(new Error('Not authenticated with Firebase.'),{code:'unauthenticated'});
+  let claims={};
+  try{const res=await u.getIdTokenResult(true);claims=res?.claims||{}}catch(e){diag.recordWarn(diag.CATEGORIES.AUTH_FAILURE,{operation:'getIdTokenResult',path:'auth/token',error:e})}
+  let adminRec=null;
+  try{
+    const admSnap=await get(ref(db,`${ADMINS_ROOT}/${u.uid}`));
+    adminRec=admSnap.exists()?admSnap.val():null;
+  }catch(e){
+    diag.recordError(diag.CATEGORIES.PERMISSION_DENIED,{operation:'get',path:`${ADMINS_ROOT}/${u.uid}`,error:e});
+    throw e;
+  }
+  const allowedRole=r=>['admin','Admin','Manager','Employee'].includes(r);
+  const isRuleAdmin=claims.admin===true||adminRec===true||(adminRec&&typeof adminRec==='object'&&adminRec.active===true&&allowedRole(adminRec.role));
+  if(!isRuleAdmin){
+    diag.setAuthSyncState({authUid:u.uid,listenerUid:feedState.listenerUid,adminVerified:false});
+    diag.recordError(diag.CATEGORIES.AUTH_FAILURE,{operation:'verifyAdminAccess',path:`${ADMINS_ROOT}/${u.uid}`,code:'not-admin-uid',message:'Authenticated UID is not registered in aehran_admins'});
+    throw Object.assign(new Error('Access denied: this Firebase Auth UID is not registered as an active admin in aehran_admins.'),{code:'permission-denied'});
+  }
+  await loadAdminUsersCloud();
+  const normEmail=String(expectedEmail||u.email||'').trim().toLowerCase();
+  const list=window.AEHRAN_ADMIN_BRIDGE?.adminUsersSnapshot?.()||[];
+  const staffUser=list.find(x=>String(x.email||'').trim().toLowerCase()===normEmail&&x.active);
+  if(!staffUser){
+    diag.recordError(diag.CATEGORIES.AUTH_FAILURE,{operation:'verifyStaffRecord',path:ADMIN_USERS_ROOT,code:'staff-not-active',message:'No matching active staff record in aehran_admin_accounts'});
+    throw Object.assign(new Error('No matching active staff account found in aehran_admin_accounts.'),{code:'permission-denied'});
+  }
+  diag.setAuthSyncState({authUid:u.uid,listenerUid:u.uid,adminVerified:true});
+  return {verified:true,uid:u.uid,staffUser};
+}
+window.__aehranVerifyAdminAccess=verifyAdminAccess;
 
 function clean(v){
   if(typeof v==='string'){
@@ -1071,46 +1227,16 @@ function pack(s){
     paymentSettlements:c.paymentSettlements||{},customerUsers:Array.isArray(c.customerUsers)?c.customerUsers:[],collections:Array.isArray(c.collections)?c.collections:[],banners:Array.isArray(c.banners)?c.banners:[]
   };
 }
-const unpack=v=>({
-  products:arr(v?.products),
-  orders:window.aeDedupeOrders(arr(v?.orders)).sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))),
-  reviews:v?.reviews||{},cms:v?.cms||{},media:Array.isArray(v?.media)?v.media:arr(v?.media),
-  returns:arr(v?.returns),paymentSettlements:v?.paymentSettlements||{},customerUsers:arr(v?.customerUsers),collections:arr(v?.collections),banners:arr(v?.banners)
-});
 
-let last={};let lastOrders={};
+let last={};
 const fingerprint=v=>JSON.stringify(v??null);
-function mark(data){
-  for(const k of ['products','orders','reviews','cms','media','returns','paymentSettlements','customerUsers','collections','banners'])last[k]=fingerprint(data[k]);
-  lastOrders=(data.orders&&typeof data.orders==='object')?data.orders:{};
-}
 let queue=Promise.resolve();
-async function writeSnapshot(snapshot,force=false,base=lastOrders){
+async function writeSnapshot(snapshot,force=false){
   const c=pack(snapshot),jobs=[];
-  const write=(key,val)=>{
-    const fp=fingerprint(val);
-    if(force||fp!==last[key]){jobs.push(set(ref(db,`${ROOT}/${key}`),val));last[key]=fp}
-  };
+  const write=(key,val)=>{const fp=fingerprint(val);if(force||fp!==last[key]){jobs.push(set(ref(db,`${ROOT}/${key}`),val));last[key]=fp}};
   write('products',c.products);
-  {/* Orders: write ONLY the fields the admin actually changed (compared with what the admin had when the save was requested).
-       Never delete orders and never write back a stale copy, so orders that arrive from customers (or customer cancellations) in the meantime are kept. */
-    const next=c.orders||{},fpO=fingerprint(next);
-    if(force){jobs.push(set(ref(db,`${ROOT}/orders`),next));lastOrders=next;last.orders=fpO}
-    else{
-      const patch={},bad=/[.$#\[\]\/]/;
-      for(const k of Object.keys(next)){
-        const n=next[k],b=base[k];
-        if(!b||typeof b!=='object'||!n||typeof n!=='object'){if(fingerprint(n)!==fingerprint(b))patch[k]=n;continue}
-        const fields=[...new Set([...Object.keys(n),...Object.keys(b)])];
-        if(fields.some(f=>bad.test(f))){if(fingerprint(n)!==fingerprint(b))patch[k]=n;continue}
-        for(const f of fields){
-          if(!(f in n)){patch[`${k}/${f}`]=null}
-          else if(fingerprint(n[f])!==fingerprint(b[f])){patch[`${k}/${f}`]=n[f]}
-        }
-      }
-      if(Object.keys(patch).length)jobs.push(update(ref(db,`${ROOT}/orders`),patch));
-    }
-  }
+  /* Targeted order writes preserve concurrent customer orders; full /orders overwrite happens only on explicit force push */
+  if(force){jobs.push(set(ref(db,`${ROOT}/orders`),c.orders));last.orders=fingerprint(c.orders)}
   write('reviews',c.reviews);
   write('cms',c.cms);
   write('media',c.media);
@@ -1118,92 +1244,302 @@ async function writeSnapshot(snapshot,force=false,base=lastOrders){
   write('paymentSettlements',c.paymentSettlements);
   write('customerUsers',c.customerUsers);
   await Promise.all(jobs);
-  await update(ref(db,`${ROOT}/meta`),{
-    schemaVersion:4,brand:'AEHRAN',updatedAt:Date.now(),
-    lastWriteSource:'admin',imageMode:'realtime-media-refs'
-  });
+  await update(ref(db,`${ROOT}/meta`),{schemaVersion:4,brand:'AEHRAN',updatedAt:Date.now(),lastWriteSource:'admin',imageMode:'realtime-media-refs'});
 }
 function saveAll(snapshot,force=false){
-  const baseOrders=lastOrders;
   queue=queue.then(async()=>{
-    try{status('Syncing Firebase…');await writeSnapshot(snapshot,force,baseOrders);status('Firebase Live')}
-    catch(e){console.error('AEHRAN Firebase admin save failed',e);status('Firebase error');try{toast('Firebase save failed')}catch(_){};throw e}
+    try{updateSyncBanner();await writeSnapshot(snapshot,force);feedState.lastSyncAt=Date.now();updateSyncBanner()}
+    catch(e){diag.recordError(diag.CATEGORIES.UNEXPECTED_RESPONSE,{operation:'writeSnapshot',path:ROOT,error:e});toast('Firebase save failed ('+diag.codeOf(e)+')');updateSyncBanner();throw e}
   });
   return queue;
 }
-window.__aehranFirebaseBannerSave=async(list)=>{try{await set(ref(db,`${ROOT}/bannersV2`),clean(Array.isArray(list)?list:[]));await update(ref(db,`${ROOT}/meta`),{updatedAt:Date.now(),lastWriteSource:'admin-banner-manager-v2',bannerSchemaVersion:3});status('Firebase Live')}catch(e){console.error('Banner manager Firebase save failed',e);status('Firebase error');throw e}};
-window.__aehranFirebaseCollectionsSave=async(list)=>{try{await set(ref(db,`${ROOT}/collections`),Array.isArray(list)?list:[]);await update(ref(db,`${ROOT}/meta`),{updatedAt:Date.now(),lastWriteSource:'admin-collections'});return true}catch(e){console.error('Collection Firebase save failed',e);throw e}};
+
+window.__aehranFirebaseUpdateOrder=async(id,patch)=>{
+  if(!auth.currentUser)throw Object.assign(new Error('Admin not authenticated'),{code:'unauthenticated'});
+  const key=safe(id),data=JSON.parse(JSON.stringify(clean(patch||{})));
+  data.syncedAt=Date.now();
+  try{
+    await update(ref(db,`${ROOT}/orders/${key}`),data);
+    const cur=ordersMap.get(key);
+    if(cur){
+      const updated={...cur};
+      for(const [k,v] of Object.entries(data)){if(v===null)delete updated[k];else updated[k]=v}
+      ordersMap.set(key,updated);
+    }
+    feedState.lastSyncAt=Date.now();
+    updateSyncBanner();
+    return true;
+  }catch(e){
+    diag.recordError(diag.CATEGORIES.ORDER_CREATE_FAILURE,{operation:'updateOrder',path:`${ROOT}/orders/${key}`,error:e});
+    throw e;
+  }
+};
+
+window.__aehranFirebaseDeleteReview=async(pid,removedObj,remainingList)=>{
+  if(!auth.currentUser)throw Object.assign(new Error('Admin not authenticated'),{code:'unauthenticated'});
+  const spid=safe(pid);
+  try{
+    if(removedObj&&removedObj.id){
+      await set(ref(db,`${ROOT}/reviews/${spid}/${safe(removedObj.id)}`),null);
+    }else{
+      await set(ref(db,`${ROOT}/reviews/${spid}`),clean(Array.isArray(remainingList)&&remainingList.length?remainingList:null));
+    }
+    return true;
+  }catch(e){
+    diag.recordError(diag.CATEGORIES.UNEXPECTED_RESPONSE,{operation:'deleteReview',path:`${ROOT}/reviews/${spid}`,error:e});
+    throw e;
+  }
+};
+
+window.__aehranFirebaseBannerSave=async(list)=>{try{await set(ref(db,`${ROOT}/bannersV2`),clean(Array.isArray(list)?list:[]));await update(ref(db,`${ROOT}/meta`),{updatedAt:Date.now(),lastWriteSource:'admin-banner-manager-v2',bannerSchemaVersion:3});updateSyncBanner()}catch(e){diag.recordError(diag.CATEGORIES.UNEXPECTED_RESPONSE,{operation:'saveBannersV2',path:`${ROOT}/bannersV2`,error:e});throw e}};
+window.__aehranFirebaseCollectionsSave=async(list)=>{try{await set(ref(db,`${ROOT}/collections`),Array.isArray(list)?list:[]);await update(ref(db,`${ROOT}/meta`),{updatedAt:Date.now(),lastWriteSource:'admin-collections'});return true}catch(e){diag.recordError(diag.CATEGORIES.UNEXPECTED_RESPONSE,{operation:'saveCollections',path:`${ROOT}/collections`,error:e});throw e}};
 window.__aehranFirebaseAdminSave=s=>saveAll(s,false);
 window.__aehranFirebaseAdminForcePush=s=>saveAll(s,true);
 window.__aehranFirebaseClearCustomerAccounts=()=>set(ref(db,`${ROOT}/customerAccounts`),null);
-window.__aehranFirebaseAdminReload=async()=>{
-  try{status('Loading Firebase…');const s=await get(ref(db,ROOT));if(s.exists()){const d=unpack(s.val());mark(pack(d));window.AEHRAN_ADMIN_BRIDGE?.applyRemote(d)}status('Firebase Live')}
-  catch(e){console.error(e);status('Firebase error')}
+
+const ordersMap=new Map();
+let applyTimer=null;
+function flushOrdersToUI(){
+  clearTimeout(applyTimer);applyTimer=null;
+  const list=sortOrders([...ordersMap.values()]);
+  last.orders=fingerprint(map(list));
+  feedState.orderCount=list.length;
+  feedState.lastSyncAt=Date.now();
+  if(feedState.status!=='permission_denied'&&feedState.status!=='error'){
+    feedState.status=list.length===0?'empty':'live';
+  }
+  window.AEHRAN_ADMIN_BRIDGE?.applyRemote({orders:list});
+  updateSyncBanner();
+}
+function scheduleOrdersFlush(){
+  if(applyTimer)return;
+  applyTimer=setTimeout(flushOrdersToUI,35);
+}
+
+const __unsubs=[];
+const trackOnValue=(name,r,cb,eb)=>{
+  diag.trackListenerAttach(name,r.key||name);
+  const u=onValue(r,cb,err=>{diag.trackListenerError(name,r.key||name,err);eb?.(err)});
+  __unsubs.push(()=>{diag.trackListenerDetach(name);try{u()}catch(_){}});
+  return u;
 };
 
-/* ===== ADMIN SYNC FIX =====
-   Problem: the realtime listeners used to be attached as soon as the page loaded, BEFORE the admin signed in.
-   With secure rules the server answers permission_denied, Firebase then cancels the listener for good and
-   orders / customers / returns never arrive (until a manual page reload).
-   Now: listeners start only after Firebase Auth has a signed-in user, restart on every login, stop on logout. */
-const __unsubs=[];
-const listen=(r,cb,eb)=>{const u=onValue(r,cb,eb);__unsubs.push(u);return u};
 let __liveUid=null;
-function stopLive(){__unsubs.splice(0).forEach(u=>{try{u()}catch(e){}});__liveUid=null}
-async function startLive(){
-try{listen(ref(db,`${ROOT}/customerAccounts`),x=>{window.AEHRAN_ADMIN_BRIDGE?.applyCustomerAccounts(arr(x.val()))},e=>console.error('Customer accounts listener',e))}catch(e){console.error(e)}
-try{
-  /* Fast dedicated orders listener: new orders appear instantly and duplicate records are cleaned up */
-  listen(ref(db,`${ROOT}/orders`),x=>{
-    if(!x.exists())return;
-    const raw=arr(x.val()),list=window.aeDedupeOrders(raw).sort((p,q)=>String(p.date||'').localeCompare(String(q.date||''))),m=pack({orders:list}).orders;
-    last.orders=fingerprint(m);lastOrders=m;
-    window.AEHRAN_ADMIN_BRIDGE?.applyRemote({orders:list});
-    if(raw.length!==list.length&&sessionStorage.getItem('aehran_admin_panel')==='1'){set(ref(db,`${ROOT}/orders`),m).catch(e=>console.warn('Duplicate order cleanup failed',e))}
-  },e=>{console.error('Orders realtime listener',e);status('Orders blocked ('+(e&&e.code||e&&e.message||'error')+')')});
-  const bannerSnap=await get(ref(db,`${ROOT}/bannersV2`));
-  const remoteBanners=arr(bannerSnap.val()).filter(b=>!isLegacyHardcodedBanner(b));
-  if(remoteBanners.length!==arr(bannerSnap.val()).length) await set(ref(db,`${ROOT}/bannersV2`),remoteBanners);
-  bannerManager=remoteBanners;
-  normalizeBannerManager();saveBannerManagerLocal();
-  window.AEHRAN_ADMIN_BANNER_BRIDGE?.applyRemote(bannerManager);
-  listen(ref(db,`${ROOT}/bannersV2`),x=>{const next=arr(x.val()).filter(b=>!isLegacyHardcodedBanner(b));window.AEHRAN_ADMIN_BANNER_BRIDGE?.applyRemote(next)},e=>console.error('Banner manager realtime listener',e));
-  listen(ref(db,`${ROOT}/collections`),x=>{if(__aehranCollectionsWritePending)return;const next=arr(x.val());COLLECTIONS=next;save('aehran_collections',COLLECTIONS);if(typeof current!=='undefined'&&current==='collections')show('collections')},e=>console.error('Collections realtime listener',e));
-  try{await set(ref(db,`${ROOT}/cms/hero`),null)}catch(e){console.warn('hero cleanup skipped',e)}
-  const b=window.AEHRAN_ADMIN_BRIDGE,s=await get(ref(db,ROOT));
-  if(!s.exists()){await saveAll(b.snapshot(),true)}
-  else{const d=unpack(s.val());mark(pack(d));b.applyRemote(d)}
-  listen(ref(db,ROOT),x=>{
-    if(!x.exists())return;
-    const d=unpack(x.val());mark(pack(d));b.applyRemote(d)
-  },e=>{console.error('Admin realtime listener',e);status('Firebase blocked ('+(e&&e.code||e&&e.message||'error')+')')});
-  try{await loadAdminUsersCloud()}catch(e){console.warn('Admin accounts reload skipped',e)}
-  listen(ref(db,ADMIN_USERS_ROOT),x=>{if(!x.exists())return;const users=unpackAdminUsers(x.val());if(users.length)window.AEHRAN_ADMIN_BRIDGE?.applyAdminUsers(users)},e=>console.error('Admin accounts realtime listener',e));
-  status('Firebase Live');
-  console.log('AEHRAN admin: Realtime Database connected; Firebase Storage disabled; admin direct image upload enabled');
-}catch(e){console.error(e);status('Firebase blocked ('+(e&&e.code||e&&e.message||'error')+')')}
+let recoveryTimer=null,recoveryAttempts=0;
+function stopLive(){
+  clearTimeout(recoveryTimer);recoveryTimer=null;
+  clearTimeout(applyTimer);applyTimer=null;
+  __unsubs.splice(0).forEach(u=>{try{u()}catch(_){}});
+  __liveUid=null;
+  feedState.listenerUid='';
 }
-onAuthStateChanged(auth,u=>{
+
+function scheduleRecovery(reason,err){
+  if(!auth.currentUser||recoveryTimer)return;
+  if(recoveryAttempts>=4){
+    diag.recordError(diag.CATEGORIES.LISTENER_FAILURE,{operation:'listenerRecoveryExhausted',path:`${ROOT}/orders`,error:err,message:'Max listener recovery attempts reached; click Reconnect.'});
+    return;
+  }
+  const delay=Math.min(16000,1500*Math.pow(2,recoveryAttempts++));
+  recoveryTimer=setTimeout(async()=>{
+    recoveryTimer=null;
+    if(!auth.currentUser)return;
+    try{
+      await auth.currentUser.getIdToken(true);
+      await verifyAdminAccess(auth.currentUser.email||'');
+      await startLive(true);
+      recoveryAttempts=0;
+    }catch(e){
+      feedState.status=diag.codeOf(e).toLowerCase().includes('permission')?'permission_denied':'error';
+      feedState.errorCode=diag.codeOf(e);
+      feedState.message=e?.message||'Listener recovery failed';
+      updateSyncBanner();
+      scheduleRecovery('retry',e);
+    }
+  },delay);
+}
+
+async function loadOrdersInitial(){
+  const ordersRef=ref(db,`${ROOT}/orders`);
+  feedState.status='loading';updateSyncBanner();
+  const snap=await get(ordersRef);
+  ordersMap.clear();
+  if(snap.exists()){
+    const raw=snap.val();
+    const entries=Array.isArray(raw)?raw.map((v,i)=>[String(v?.id||i),v]):Object.entries(raw||{});
+    for(const [k,val] of entries){
+      if(!val||typeof val!=='object')continue;
+      const oid=String(val.id||k);
+      if(ordersMap.has(oid))diag.recordWarn(diag.CATEGORIES.DUPLICATE_ORDER_ID,{operation:'initialLoad',path:`${ROOT}/orders/${k}`,code:'duplicate-id'});
+      const chk=diag.validateOrderSchema(val);
+      if(!chk.valid)diag.recordWarn(diag.CATEGORIES.ORDER_VALIDATION_ERROR,{operation:'initialLoad',path:`${ROOT}/orders/${k}`,code:'schema-warning',meta:{missing:chk.missing,uidPresent:chk.uidPresent}});
+      ordersMap.set(k,{...val,id:oid});
+    }
+  }
+  flushOrdersToUI();
+}
+
+function attachOrdersListeners(ordersRef){
+  const onOrderErr=(lname,err)=>{
+    diag.trackListenerError(lname,`${ROOT}/orders`,err);
+    const code=diag.codeOf(err);
+    feedState.status=code.toLowerCase().includes('permission')?'permission_denied':'error';
+    feedState.errorCode=code;
+    feedState.message=err?.message||'Orders listener interrupted';
+    updateSyncBanner();
+    scheduleRecovery(lname,err);
+  };
+
+  diag.trackListenerAttach('orders-added',`${ROOT}/orders`);
+  const uAdd=onChildAdded(ordersRef,snap=>{
+    recoveryAttempts=0;
+    const val=snap.val();if(!val||typeof val!=='object')return;
+    const key=snap.key,oid=String(val.id||key);
+    const prev=ordersMap.get(key);
+    if(prev&&fingerprint(prev)===fingerprint({...val,id:oid}))return;
+    const chk=diag.validateOrderSchema(val);
+    if(!chk.valid)diag.recordWarn(diag.CATEGORIES.ORDER_VALIDATION_ERROR,{operation:'onChildAdded',path:`${ROOT}/orders/${key}`,code:'schema-warning',meta:{missing:chk.missing,uidPresent:chk.uidPresent}});
+    ordersMap.set(key,{...val,id:oid});
+    diag.state.lastOrderAt=Date.now();
+    scheduleOrdersFlush();
+  },err=>onOrderErr('orders-added',err));
+  __unsubs.push(()=>{diag.trackListenerDetach('orders-added');try{uAdd()}catch(_){}});
+
+  diag.trackListenerAttach('orders-changed',`${ROOT}/orders`);
+  const uChg=onChildChanged(ordersRef,snap=>{
+    const val=snap.val();if(!val||typeof val!=='object')return;
+    const key=snap.key,oid=String(val.id||key);
+    ordersMap.set(key,{...val,id:oid});
+    scheduleOrdersFlush();
+  },err=>onOrderErr('orders-changed',err));
+  __unsubs.push(()=>{diag.trackListenerDetach('orders-changed');try{uChg()}catch(_){}});
+
+  diag.trackListenerAttach('orders-removed',`${ROOT}/orders`);
+  const uRem=onChildRemoved(ordersRef,snap=>{
+    if(ordersMap.delete(snap.key))scheduleOrdersFlush();
+  },err=>onOrderErr('orders-removed',err));
+  __unsubs.push(()=>{diag.trackListenerDetach('orders-removed');try{uRem()}catch(_){}});
+}
+
+async function startLive(forceRestart=false){
+  const u=auth.currentUser;
   if(!u){stopLive();return}
-  if(__liveUid===u.uid)return;
-  stopLive();__liveUid=u.uid;
-  startLive();
+  if(!forceRestart&&__liveUid===u.uid&&feedState.status!=='permission_denied'&&feedState.status!=='error')return;
+  stopLive();
+  __liveUid=u.uid;
+  feedState.listenerUid=u.uid;
+  feedState.status='loading';feedState.errorCode='';feedState.message='';
+  updateSyncBanner();
+
+  try{
+    await verifyAdminAccess(u.email||'');
+  }catch(e){
+    feedState.status='permission_denied';
+    feedState.errorCode=diag.codeOf(e);
+    feedState.message=e?.message||'Admin authorization failed';
+    updateSyncBanner();
+    return;
+  }
+
+  /* Connection state monitor (.info/connected) */
+  trackOnValue('connection-info',ref(db,'.info/connected'),snap=>{
+    const conn=Boolean(snap.val());
+    const was=feedState.connected;
+    feedState.connected=conn;
+    diag.setConnectionState(conn);
+    updateSyncBanner();
+    if(was===false&&conn){
+      if(feedState.status==='permission_denied'||feedState.status==='error')startLive(true);
+      else refreshOrdersNow();
+    }
+  });
+
+  try{
+    const ordersRef=ref(db,`${ROOT}/orders`);
+    await loadOrdersInitial();
+    attachOrdersListeners(ordersRef);
+  }catch(e){
+    const code=diag.codeOf(e);
+    diag.recordError(diag.CATEGORIES.ORDER_FETCH_FAILURE,{operation:'loadOrdersInitial',path:`${ROOT}/orders`,error:e});
+    feedState.status=code.toLowerCase().includes('permission')?'permission_denied':'error';
+    feedState.errorCode=code;feedState.message=e?.message||'Failed to fetch orders';
+    updateSyncBanner();
+    scheduleRecovery('initial-load',e);
+  }
+
+  /* Targeted non-order listeners (eliminates full-tree downloads on order updates) */
+  trackOnValue('customer-accounts',ref(db,`${ROOT}/customerAccounts`),s=>{window.AEHRAN_ADMIN_BRIDGE?.applyCustomerAccounts(arr(s.val()))},e=>console.error('customerAccounts listener',e));
+  trackOnValue('products',ref(db,`${ROOT}/products`),s=>{if(!s.exists())return;const d=arr(s.val());last.products=fingerprint(map(d));window.AEHRAN_ADMIN_BRIDGE?.applyRemote({products:d})});
+  trackOnValue('cms',ref(db,`${ROOT}/cms`),s=>{if(!s.exists())return;const v=s.val()||{};last.cms=fingerprint(v);window.AEHRAN_ADMIN_BRIDGE?.applyRemote({cms:v})});
+  trackOnValue('reviews',ref(db,`${ROOT}/reviews`),s=>{const r=normalizeReviews(s.exists()?s.val():{});last.reviews=fingerprint(r);window.AEHRAN_ADMIN_BRIDGE?.applyRemote({reviews:r})});
+  trackOnValue('returns',ref(db,`${ROOT}/returns`),s=>{const r=s.exists()?arr(s.val()):[];last.returns=fingerprint(map(r));window.AEHRAN_ADMIN_BRIDGE?.applyRemote({returns:r})});
+  trackOnValue('settlements',ref(db,`${ROOT}/paymentSettlements`),s=>{const p=s.exists()?(s.val()||{}):{};last.paymentSettlements=fingerprint(p);window.AEHRAN_ADMIN_BRIDGE?.applyRemote({paymentSettlements:p})});
+  trackOnValue('customerUsers',ref(db,`${ROOT}/customerUsers`),s=>{const cu=s.exists()?arr(s.val()):[];last.customerUsers=fingerprint(cu);window.AEHRAN_ADMIN_BRIDGE?.applyRemote({customerUsers:cu})});
+  trackOnValue('bannersV2',ref(db,`${ROOT}/bannersV2`),s=>{const next=arr(s.val()).filter(b=>!isLegacyHardcodedBanner(b));window.AEHRAN_ADMIN_BANNER_BRIDGE?.applyRemote(next)});
+  trackOnValue('collections',ref(db,`${ROOT}/collections`),s=>{if(__aehranCollectionsWritePending)return;if(!s.exists())return;COLLECTIONS=arr(s.val());save('aehran_collections',COLLECTIONS);if(typeof current!=='undefined'&&current==='collections')show('collections')});
+  trackOnValue('adminAccounts',ref(db,ADMIN_USERS_ROOT),s=>{if(!s.exists())return;const users=unpackAdminUsers(s.val());if(users.length)window.AEHRAN_ADMIN_BRIDGE?.applyAdminUsers(users)});
+  trackOnValue('meta',ref(db,`${ROOT}/meta`),s=>{if(!s.exists())return;feedState.lastSyncAt=Math.max(feedState.lastSyncAt,Number(s.val()?.updatedAt||0));updateSyncBanner()});
+
+  diag.recordInfo(diag.CATEGORIES.INFO,{operation:'startLive',path:ROOT,code:'live',message:'Targeted admin listeners active'});
+}
+window.__aehranStartAdminLive=()=>startLive(false);
+window.__aehranReconnectOrdersFeed=async()=>{recoveryAttempts=0;if(auth.currentUser){try{await auth.currentUser.getIdToken(true)}catch(_){}await startLive(true)}};
+window.__aehranFirebaseAdminReload=async()=>{await startLive(true)};
+
+onIdTokenChanged(auth,u=>{
+  diag.setAuthSyncState({authUid:u?.uid||'',listenerUid:feedState.listenerUid,adminVerified:diag.state.adminVerified});
+  if(u&&__liveUid&&__liveUid!==u.uid){startLive(true)}
 });
-/* Safety net: when the admin comes back to the tab (or every minute) re-read orders and update the screen only if something changed. */
+
+let authBootDone=false;
+onAuthStateChanged(auth,async u=>{
+  if(!authBootDone){authBootDone=true}
+  if(!u){
+    stopLive();
+    ordersMap.clear();
+    feedState.status='idle';feedState.connected=null;feedState.orderCount=0;
+    diag.setAuthSyncState({authUid:'',listenerUid:'',adminVerified:false});
+    if(sessionStorage.getItem('aehran_admin_panel')==='1'){
+      sessionStorage.removeItem('aehran_admin_panel');
+      sessionStorage.removeItem('aehran_admin_user_id');
+      try{renderApp()}catch(_){}
+    }
+    updateSyncBanner();
+    return;
+  }
+  await startLive(false);
+});
+
 async function refreshOrdersNow(){
   if(!auth.currentUser)return;
   try{
-    const sn=await get(ref(db,`${ROOT}/orders`));if(!sn.exists())return;
-    const list=window.aeDedupeOrders(arr(sn.val())).sort((p,q)=>String(p.date||'').localeCompare(String(q.date||'')));
-    const m=pack({orders:list}).orders,fp=fingerprint(m);
-    if(fp===last.orders)return;
-    last.orders=fp;lastOrders=m;
-    window.AEHRAN_ADMIN_BRIDGE?.applyRemote({orders:list});
-  }catch(e){console.warn('Orders refresh failed',e&&e.code||e)}
+    const sn=await get(ref(db,`${ROOT}/orders`));
+    const incoming=new Map();
+    if(sn.exists()){
+      const raw=sn.val();
+      const entries=Array.isArray(raw)?raw.map((v,i)=>[String(v?.id||i),v]):Object.entries(raw||{});
+      for(const [k,val] of entries){if(val&&typeof val==='object')incoming.set(k,{...val,id:String(val.id||k)})}
+    }
+    const nextFp=fingerprint(map(sortOrders([...incoming.values()])));
+    if(nextFp!==last.orders||feedState.status==='permission_denied'||feedState.status==='error'){
+      ordersMap.clear();
+      incoming.forEach((v,k)=>ordersMap.set(k,v));
+      if(feedState.status==='permission_denied'||feedState.status==='error')feedState.status='loading';
+      flushOrdersToUI();
+    }else{
+      feedState.lastSyncAt=Date.now();
+      updateSyncBanner();
+    }
+  }catch(e){
+    diag.recordError(diag.CATEGORIES.ORDER_FETCH_FAILURE,{operation:'refreshOrdersNow',path:`${ROOT}/orders`,error:e});
+    feedState.status=diag.codeOf(e).toLowerCase().includes('permission')?'permission_denied':'error';
+    feedState.errorCode=diag.codeOf(e);feedState.message=e?.message||'Order refresh failed';
+    updateSyncBanner();
+  }
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshOrdersNow()});
-window.addEventListener('online',refreshOrdersNow);
-setInterval(()=>{if(!document.hidden)refreshOrdersNow()},60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&auth.currentUser)refreshOrdersNow()});
+window.addEventListener('online',()=>{if(auth.currentUser)window.__aehranReconnectOrdersFeed?.()});
+setInterval(()=>{if(!document.hidden&&auth.currentUser)refreshOrdersNow()},45000);
 window.__aehranFirebaseOrdersRefresh=refreshOrdersNow;
 </script>
 <script id="aehran-latest-site-controls">
@@ -1375,8 +1711,15 @@ window.__aehranFirebaseOrdersRefresh=refreshOrdersNow;
   const cacheKey='aehran_dbimg_preview_cache_v2';
   function readCache(){try{return JSON.parse(localStorage.getItem(cacheKey)||'{}')||{}}catch(e){return {}}}
   function writeCache(key,data){try{const c=readCache();c[key]=data;const keys=Object.keys(c);while(keys.length>8)delete c[keys.shift()];localStorage.setItem(cacheKey,JSON.stringify(c))}catch(e){}}
-  async function restGet(path){const r=await fetch(DB+'/'+path.replace(/^\//,'')+'.json',{cache:'no-store'});if(!r.ok)throw new Error('Firebase read '+r.status);return await r.json()}
-  async function restPut(path,value){const r=await fetch(DB+'/'+path.replace(/^\//,'')+'.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});if(!r.ok)throw new Error('Firebase write '+r.status);return await r.json()}
+  async function restUrl(path,requireToken=false){
+    let u=DB+'/'+path.replace(/^\//,'')+'.json';
+    const token=await window.__aehranFirebaseAuthToken?.().catch(()=>null);
+    if(requireToken&&!token)throw new Error('Admin Firebase session not ready');
+    if(token)u+='?auth='+encodeURIComponent(token);
+    return u;
+  }
+  async function restGet(path){const r=await fetch(await restUrl(path,false),{cache:'no-store'});if(!r.ok)throw new Error('Firebase read '+r.status);return await r.json()}
+  async function restPut(path,value){const r=await fetch(await restUrl(path,true),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(value)});if(!r.ok)throw new Error('Firebase write '+r.status);return await r.json()}
   async function sha(data){try{const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));return 'img_'+Array.from(new Uint8Array(h)).slice(0,12).map(x=>x.toString(16).padStart(2,'0')).join('')+'_'+data.length.toString(36)}catch(e){return 'img_'+Date.now()+'_'+Math.random().toString(36).slice(2,10)}}
   async function restResolve(value){
     if(typeof value!=='string'||!value.startsWith('dbimg:'))return value||'';
@@ -1404,27 +1747,15 @@ window.__aehranFirebaseOrdersRefresh=refreshOrdersNow;
   window.hydrateBannerV2Images=hydrateBannerV2ImagesFinal;
   if(typeof hydrateBannerV2Images==='function')hydrateBannerV2Images=hydrateBannerV2ImagesFinal;
 
-  const originalUpload=window.uploadToInput;
   window.uploadToInput=async function(input,target,max=1400){
     const f=input?.files?.[0];if(!f)return;
     try{toast('Optimizing image…');const data=await fileToData(f,max);toast('Uploading image…');const ref=await window.__aehranUploadDbImageREST(data,f.name);const el=document.getElementById(target);if(el){el.value=ref;el.dataset.previewData=data;el.dispatchEvent(new Event('input',{bubbles:true}))}if(String(target).startsWith('bmImage_')){const img=document.querySelector('.banner-v2-card[data-banner-id="'+target.slice(8)+'"] .banner-v2-preview img');if(img){img.src=data;img.style.display='block';img.closest('.banner-v2-preview')?.classList.remove('failed')}}toast('Image uploaded — now tap Save')}catch(e){console.error(e);toast('Image upload failed — please try again')}finally{input.value=''}
   };
-  function pushCollections(){return restPut(ROOT+'/collections',Array.isArray(COLLECTIONS)?COLLECTIONS:[]).catch(e=>console.warn('Collection cloud sync failed',e))}
-  const originalCommit=window.commit;
-  if(typeof originalCommit==='function'&&!originalCommit.__aehranRestSync){
-    const wrappedCommit=function(msg){const r=originalCommit.apply(this,arguments);pushCollections();return r};wrappedCommit.__aehranRestSync=true;window.commit=wrappedCommit;try{commit=wrappedCommit}catch(e){}
-  }
-  const originalPersist=window.persistBannerV2;
-  if(typeof originalPersist==='function'&&!originalPersist.__aehranRestSync){
-    const wrappedPersist=function(message){const r=originalPersist.apply(this,arguments);restPut(ROOT+'/bannersV2',Array.isArray(bannerManager)?bannerManager:[]).catch(e=>console.warn('Banner REST sync failed',e));return r};wrappedPersist.__aehranRestSync=true;window.persistBannerV2=wrappedPersist;try{persistBannerV2=wrappedPersist}catch(e){}
-  }
   const originalSaveBanner=window.saveBannerV2;
   if(typeof originalSaveBanner==='function'&&!originalSaveBanner.__aehranRestPreview){
     window.saveBannerV2=function(id){const el=document.getElementById('bmImage_'+id);if(el?.dataset.previewData){const c=readCache();c[id]=el.dataset.previewData;try{localStorage.setItem('aehran_banner_preview_'+id,el.dataset.previewData)}catch(e){}}return originalSaveBanner.apply(this,arguments)};
     try{saveBannerV2=window.saveBannerV2}catch(e){}
   }
-  async function syncCollectionsFromCloud(){try{const v=await restGet(ROOT+'/collections');if(Array.isArray(v)&&v.length){COLLECTIONS=v;save('aehran_collections',COLLECTIONS);if(typeof current!=='undefined'&&current==='collections')show('collections')}}catch(e){}}
-  syncCollectionsFromCloud();
   setTimeout(hydrateBannerV2ImagesFinal,100);setTimeout(hydrateBannerV2ImagesFinal,800);setTimeout(hydrateBannerV2ImagesFinal,2200);
   window.addEventListener('aehran-db-image-ready',()=>{hydrateBannerV2ImagesFinal();setTimeout(hydrateBannerV2ImagesFinal,600)});
   document.addEventListener('input',e=>{if(e.target?.id?.startsWith('bmImage_')){const raw=e.target.value.trim();if(raw.startsWith('dbimg:'))hydrateBannerV2ImagesFinal()}},true);
